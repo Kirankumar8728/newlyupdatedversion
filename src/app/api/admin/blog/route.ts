@@ -33,11 +33,12 @@ export async function GET(req: NextRequest) {
     const statusParam = (req.nextUrl.searchParams.get('status') || 'all') as BlogPostStatus | 'all';
     const category = req.nextUrl.searchParams.get('category') || 'all';
 
-    const allPosts = await listBlogPosts({ status: 'all' });
+    const allPosts = await listBlogPosts({ status: 'all', domainScope: auth.portal });
     const filteredPosts = await listBlogPosts({
       status: statusParam,
       search,
       category,
+      domainScope: auth.portal,
     });
 
     const stats = {
@@ -87,6 +88,7 @@ export async function POST(req: NextRequest) {
       seoTitle: body.seoTitle,
       seoDescription: body.seoDescription,
       status: body.status || 'draft',
+      domainScope: auth.portal,
       publishedAt: body.publishedAt || null,
     });
 
@@ -97,15 +99,16 @@ export async function POST(req: NextRequest) {
       'BLOG_POST_CREATE',
       'blog',
       post.id,
-      { slug: post.slug, status: post.status, wordCount: post.wordCount, seoScore: post.seoScore },
+      { slug: post.slug, status: post.status, domainScope: auth.portal, wordCount: post.wordCount, seoScore: post.seoScore },
       req
     );
 
+    const liveOrigin = auth.portal === 'adult' ? 'https://adult.grouplinks.app' : 'https://grouplinks.app';
     return NextResponse.json({
       success: true,
       message:
         post.status === 'published'
-          ? `Published at https://grouplinks.app/blog/${post.slug}`
+          ? `Published at ${liveOrigin}/blog/${post.slug}`
           : `Draft saved ("${post.title}")`,
       post,
     });
@@ -132,8 +135,8 @@ export async function PUT(req: NextRequest) {
     }
 
     const existing = await getBlogPostById(id);
-    if (!existing) {
-      return NextResponse.json({ success: false, error: 'Blog post not found.' }, { status: 404 });
+    if (!existing || (existing.domainScope || 'main') !== auth.portal) {
+      return NextResponse.json({ success: false, error: 'Blog post not found in this portal.' }, { status: 404 });
     }
 
     const oldSlug = existing.slug;
@@ -158,6 +161,7 @@ export async function PUT(req: NextRequest) {
       seoTitle: body.seoTitle,
       seoDescription: body.seoDescription,
       status: body.status,
+      domainScope: auth.portal,
       publishedAt: body.publishedAt,
     });
 
@@ -172,15 +176,16 @@ export async function PUT(req: NextRequest) {
       'BLOG_POST_UPDATE',
       'blog',
       updated.id,
-      { slug: updated.slug, status: updated.status, wordCount: updated.wordCount, seoScore: updated.seoScore },
+      { slug: updated.slug, status: updated.status, domainScope: auth.portal, wordCount: updated.wordCount, seoScore: updated.seoScore },
       req
     );
 
+    const liveOrigin = auth.portal === 'adult' ? 'https://adult.grouplinks.app' : 'https://grouplinks.app';
     return NextResponse.json({
       success: true,
       message:
         updated.status === 'published'
-          ? `Updated & live at https://grouplinks.app/blog/${updated.slug}`
+          ? `Updated & live at ${liveOrigin}/blog/${updated.slug}`
           : `Saved changes to "${updated.title}"`,
       post: updated,
     });
@@ -211,6 +216,11 @@ export async function DELETE(req: NextRequest) {
 
     if (!id) {
       return NextResponse.json({ success: false, error: 'Missing blog post id.' }, { status: 400 });
+    }
+
+    const existing = await getBlogPostById(id);
+    if (!existing || (existing.domainScope || 'main') !== auth.portal) {
+      return NextResponse.json({ success: false, error: 'Blog post not found in this portal.' }, { status: 404 });
     }
 
     const deleted = await deleteBlogPost(id);

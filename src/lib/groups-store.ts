@@ -10,6 +10,7 @@ import {
   getHourlyDeterministicRandom,
   get24HourCycleExpiration,
   inject24HourTopRankedInThirdPlace,
+  inject7DayTopRankedInTwentiethPlace,
   extractCanonicalGroupIdentifier,
   checkDuplicateCommunity,
   calculateRankScore,
@@ -797,11 +798,12 @@ export async function queryGroups(options: GetGroupsOptions = {}) {
 
   let effectiveCategory: string | undefined = category;
 
-  // Strict subdomain and adult filtering isolation
+  // Strict subdomain isolation:
+  // - adult.grouplinks.app returns ONLY adult 18+ groups
+  // - grouplinks.app NEVER returns adult 18+ groups
   const isAdultSub = await (await import('@/src/lib/subdomain')).isAdultSubdomainRequest();
-  const shouldFilterAdultOnly = isAdultSub || showAdultOnly || effectiveCategory === 'Adult / 18+';
-  
-  if (shouldFilterAdultOnly) {
+
+  if (isAdultSub) {
     filtered = filtered.filter(g => isAdultGroup(g));
   } else {
     filtered = filtered.filter(g => !isAdultGroup(g));
@@ -833,8 +835,10 @@ export async function queryGroups(options: GetGroupsOptions = {}) {
     filtered = filtered.filter(g => g.platform.toLowerCase() === platform.toLowerCase());
   }
 
-  // Category filter
-  if (effectiveCategory && effectiveCategory !== 'all' && effectiveCategory !== 'All Categories' && effectiveCategory !== 'Adult / 18+') {
+  // Category filter (skip redundant adult category aliases on adult subdomain)
+  const lowerEffectiveCat = (effectiveCategory || '').trim().toLowerCase();
+  const isAdultCatAlias = ['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(lowerEffectiveCat);
+  if (effectiveCategory && effectiveCategory !== 'all' && effectiveCategory !== 'All Categories' && !isAdultCatAlias) {
     filtered = filtered.filter(g => g.category.toLowerCase() === effectiveCategory.toLowerCase());
   }
 
@@ -927,9 +931,11 @@ export async function queryGroups(options: GetGroupsOptions = {}) {
   // Combine active sticky groups into exact rank positions with sorted non-sticky groups
   let sortedWithSticky = mergeGroupsWithStickyRanks(activeStickyGroups, nonStickyFiltered);
 
-  // For discovery feed, inject the 24-Hour Top Ranked Champion (most shares, joins, upvotes & activity) in 3rd place (index 2)
+  // For discovery feed, inject the 24-Hour Top Ranked Champion in 3rd place (index 2)
+  // and the 7-Day Top Ranked Champion in 20th place (index 19)
   if (!options.forDirectPromotedPage) {
     sortedWithSticky = inject24HourTopRankedInThirdPlace(sortedWithSticky);
+    sortedWithSticky = inject7DayTopRankedInTwentiethPlace(sortedWithSticky);
   }
 
   const total = sortedWithSticky.length;

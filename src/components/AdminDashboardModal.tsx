@@ -115,7 +115,9 @@ import {
   saveAdminCredentials, 
   updateTwoFactorSettings,
   refreshBackupCodes,
-  getAdminAuthHeaders
+  getAdminAuthHeaders,
+  isAdultAdminPortal,
+  safeParseApiResponse
 } from '../utils/adminAuth';
 import { 
   generateTotpCode, 
@@ -153,6 +155,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   onAddGroup,
   onLogout,
 }) => {
+  const isAdultPortal = isAdultAdminPortal();
   const [activeTab, setActiveTab] = useState<'groups' | 'blog' | 'seo' | 'adsenseSafety' | 'promotions' | 'userCredits' | 'rewards' | 'directFilter' | 'keywords' | 'restrictedKeywords' | 'comments' | 'ads' | 'adsTxt' | 'customScripts' | 'security' | 'twofactor' | 'backup' | 'bulkImport' | 'notifications' | 'healthAutomation' | 'dmcaReviews' | 'backgroundTasks'>('groups');
 
   // AdSense Safe Mode & Adult Content Visibility State
@@ -341,12 +344,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   // Backup & Restore State
   const [backupExporting, setBackupExporting] = useState(false);
+  const [blogOnlyExporting, setBlogOnlyExporting] = useState(false);
+  const [includeBlogsInBackup, setIncludeBlogsInBackup] = useState(true);
   const [backupRestoring, setBackupRestoring] = useState(false);
   const [backupFile, setBackupFile] = useState<File | null>(null);
   const [backupPreview, setBackupPreview] = useState<{
     version?: string;
     exportedAt?: string;
     totalGroups: number;
+    totalBlogPosts: number;
     totalCommentsCount: number;
     totalRatingsCount: number;
     totalStickyCount: number;
@@ -692,14 +698,19 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     };
   }, [isOpen, activeTab, fetchAdsTxt, refreshInjectedDomStats]);
 
-  // Server-side groups pagination & querying engine
+  // Server-side groups pagination & querying engine (strictly scoped to current domain portal)
   const fetchAdminPage = useCallback(async (pageToLoad = 1, size = adminPageSize, resetSelection = false) => {
     setIsLoadingAdminGroups(true);
     setAdminFetchError(null);
     try {
       const params = new URLSearchParams();
       params.set('adminMode', 'true');
-      params.set('includeAdult', 'true');
+      if (isAdultPortal) {
+        params.set('showAdultOnly', 'true');
+        params.set('includeAdult', 'true');
+      } else {
+        params.set('hideAdultFilter', 'true');
+      }
       params.set('page', String(pageToLoad));
       params.set('pageSize', String(size));
       params.set('_t', String(Date.now()));
@@ -712,17 +723,19 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       }
       if (selectedFilterType === 'sticky') {
         params.set('stickyOnly', 'true');
-      } else if (selectedFilterType === 'adult' || selectedFilterType === 'adult_hidden') {
-        params.set('hideAdultFilter', 'true');
-      } else if (selectedFilterType === 'adult_only') {
-        params.set('showAdultOnly', 'true');
       } else if (selectedFilterType === 'verified') {
         params.set('verifiedOnly', 'true');
       }
 
-      const res = await fetch(`/api/groups?${params.toString()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`Server returned status ${res.status}`);
-      const data = await res.json();
+      const res = await fetch(`/api/groups?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const parsed = await safeParseApiResponse(res);
+      if (!parsed.ok || !parsed.data) {
+        throw new Error(parsed.error || `Server returned status ${res.status}`);
+      }
+      const data = parsed.data;
 
       const newGroups: Group[] = Array.isArray(data.groups) ? data.groups : [];
       const totalCount = typeof data.total === 'number' ? data.total : newGroups.length;
@@ -741,7 +754,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     } finally {
       setIsLoadingAdminGroups(false);
     }
-  }, [searchQuery, selectedPlatform, selectedFilterType, adminPageSize]);
+  }, [isAdultPortal, searchQuery, selectedPlatform, selectedFilterType, adminPageSize]);
 
   // Auto-fetch admin groups on open, query, platform, filterType, or pageSize change
   useEffect(() => {
@@ -1922,17 +1935,23 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     setTimeout(() => setCopiedBackup(false), 2000);
   };
 
-  // Export Complete Backup JSON
+  // Export Complete Backup JSON (Groups + Optional Blog Posts)
   const handleExportCompleteBackup = async () => {
     setBackupExporting(true);
     setBackupError(null);
     setBackupNotice(null);
     try {
-      const res = await fetch('/api/admin/backup', {
+      const res = await fetch(`/api/admin/backup?includeBlogs=${includeBlogsInBackup ? 'true' : 'false'}`, {
         headers: getAdminAuthHeaders(),
+        cache: 'no-store',
       });
-      const data = await res.json();
+      const parsedRes = await safeParseApiResponse(res);
+      if (!parsedRes.ok || !parsedRes.data) {
+        throw new Error(parsedRes.error || 'Failed to generate backup export.');
+      }
+      const data = parsedRes.data;
       const serverGroups: Group[] = data.success && Array.isArray(data.groups) ? data.groups : groups;
+      const serverBlogPosts: any[] = includeBlogsInBackup && Array.isArray(data.blogPosts) ? data.blogPosts : [];
 
       let totalComments = 0;
       let totalRatings = 0;
@@ -1947,16 +1966,19 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       });
 
       const fullBackupPayload = {
-        appName: 'Group Links Community Master Backup',
-        version: '2.5.0',
+        appName: isAdultPortal ? 'Adult Group Links Community Master Backup' : 'Group Links Community Master Backup',
+        version: '4.1.0',
+        portalScope: isAdultPortal ? 'adult' : 'main',
         exportedAt: new Date().toISOString(),
         totalGroups: serverGroups.length,
+        totalBlogPosts: serverBlogPosts.length,
         totalComments,
         totalRatings,
         totalSticky,
         totalNsfw,
         restrictedKeywords: Array.isArray(data.restrictedKeywords) ? data.restrictedKeywords : keywordsList,
         groups: serverGroups,
+        blogPosts: serverBlogPosts,
         customKeywords: getStoredKeywords(),
         autoFilterEnabled: isAutoFilterEnabled(),
         adPlacements: getStoredAds(),
@@ -1970,17 +1992,62 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       const a = document.createElement('a');
       const dateStr = new Date().toISOString().split('T')[0];
       a.href = url;
-      a.download = `GroupLinks_Master_Backup_${dateStr}.json`;
+      a.download = isAdultPortal
+        ? `AdultGroupLinks_Master_Backup_${dateStr}.json`
+        : `GroupLinks_Master_Backup_${dateStr}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
 
-      setBackupNotice(`Complete master backup JSON (${serverGroups.length} groups, ${totalComments} comments, ratings, keywords, ads & scripts) exported successfully!`);
+      setBackupNotice(
+        `Complete master backup JSON (${serverGroups.length} groups${includeBlogsInBackup ? `, ${serverBlogPosts.length} blog posts` : ''}, ${totalComments} comments, ratings, keywords, ads & scripts) exported successfully!`
+      );
     } catch (err: any) {
       setBackupError(err.message || 'Failed to generate backup export.');
     } finally {
       setBackupExporting(false);
+    }
+  };
+
+  // Export Blog Posts Only JSON right from Groups Backup tab
+  const handleExportBlogPostsFromBackup = async () => {
+    setBlogOnlyExporting(true);
+    setBackupError(null);
+    setBackupNotice(null);
+    try {
+      const res = await fetch('/api/admin/blog/transfer?format=json', {
+        headers: getAdminAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const parsed = await safeParseApiResponse(res);
+        throw new Error(parsed.error || 'Failed to export blog posts.');
+      }
+      const jsonText = await res.text();
+      const dateStr = new Date().toISOString().split('T')[0];
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = isAdultPortal
+        ? `adult-grouplinks-blog-backup-${dateStr}.json`
+        : `grouplinks-blog-backup-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      let postCount = 0;
+      try {
+        const parsedJson = JSON.parse(jsonText);
+        postCount = Array.isArray(parsedJson?.posts) ? parsedJson.posts.length : 0;
+      } catch {}
+      setBackupNotice(`Exported ${postCount} blog post(s) for ${isAdultPortal ? 'adult.grouplinks.app' : 'grouplinks.app'} as JSON backup!`);
+    } catch (err: any) {
+      setBackupError(err.message || 'Failed to export blog posts.');
+    } finally {
+      setBlogOnlyExporting(false);
     }
   };
 
@@ -2000,12 +2067,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         const parsed = JSON.parse(text);
 
         let incomingGroups: Group[] = [];
+        let incomingBlogs: any[] = [];
         if (Array.isArray(parsed)) {
           incomingGroups = parsed;
-        } else if (parsed && Array.isArray(parsed.groups)) {
-          incomingGroups = parsed.groups;
+        } else if (parsed && (Array.isArray(parsed.groups) || Array.isArray(parsed.blogPosts) || Array.isArray(parsed.posts))) {
+          incomingGroups = Array.isArray(parsed.groups) ? parsed.groups : [];
+          incomingBlogs = Array.isArray(parsed.blogPosts)
+            ? parsed.blogPosts
+            : Array.isArray(parsed.posts)
+            ? parsed.posts
+            : [];
         } else {
-          throw new Error('Invalid backup file structure. File must contain a "groups" array or be an array of groups.');
+          throw new Error('Invalid backup file structure. File must contain a "groups" or "blogPosts" array.');
         }
 
         let totalCommentsCount = 0;
@@ -2025,9 +2098,10 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         const hasScripts = Boolean(parsed.customScripts && typeof parsed.customScripts === 'object');
 
         setBackupPreview({
-          version: parsed.version || '2.5.0',
+          version: parsed.version || '4.1.0',
           exportedAt: parsed.exportedAt || 'Unknown',
           totalGroups: incomingGroups.length,
+          totalBlogPosts: incomingBlogs.length,
           totalCommentsCount,
           totalRatingsCount,
           totalStickyCount,
@@ -2055,23 +2129,30 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
     try {
       const payload = backupPreview.rawPayload;
-      const incomingGroups = Array.isArray(payload) ? payload : payload.groups;
+      const incomingGroups = Array.isArray(payload) ? payload : (Array.isArray(payload.groups) ? payload.groups : []);
+      const incomingBlogPosts = Array.isArray(payload.blogPosts)
+        ? payload.blogPosts
+        : Array.isArray(payload.posts)
+        ? payload.posts
+        : [];
       const restrictedKeywords = Array.isArray(payload.restrictedKeywords) ? payload.restrictedKeywords : [];
 
-      // 1. Send Groups and restricted keywords to Server
+      // 1. Send Groups, Blog Posts, and restricted keywords to Server
       const res = await fetch('/api/admin/backup', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
         body: JSON.stringify({
           groups: incomingGroups,
+          blogPosts: incomingBlogPosts,
           restrictedKeywords,
           mode: restoreMode,
         }),
       });
-      const data = await res.json();
+      const parsed = await safeParseApiResponse(res);
+      const data = parsed.data;
 
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Server failed to process backup restore.');
+      if (!parsed.ok || !data?.success) {
+        throw new Error(parsed.error || data?.error || 'Server failed to process backup restore.');
       }
 
       // 2. Restore Client Settings if available in payload
@@ -2094,9 +2175,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       }
 
       const commentsRestored = typeof data.totalComments === 'number' ? data.totalComments : backupPreview.totalCommentsCount;
+      const blogSummary = data.blogRestored
+        ? ` & ${data.blogRestored.created} added / ${data.blogRestored.updated} updated blog posts`
+        : '';
       const msg = data.mode === 'replace'
-        ? `Database replaced successfully! Total ${data.total} groups and ${commentsRestored} comments restored.`
-        : `Backup merged successfully! ${data.added} new groups added, ${data.updated} updated (${data.total} total groups, ${commentsRestored} total comments).`;
+        ? `Database replaced successfully! Total ${data.total} groups, ${commentsRestored} comments${blogSummary} restored.`
+        : `Backup merged successfully! ${data.added} new groups added, ${data.updated} updated (${data.total} total groups, ${commentsRestored} comments${blogSummary}).`;
 
       setBackupNotice(msg);
       setBackupPreview(null);
@@ -2570,27 +2654,51 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       <div className="relative w-full max-w-6xl h-[92vh] flex flex-col bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden">
         
         {/* Header Bar */}
-        <div className="px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50/70 dark:bg-neutral-900/70">
+        <div className={`px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between ${
+          isAdultPortal
+            ? 'bg-rose-50/70 dark:bg-rose-950/30'
+            : 'bg-neutral-50/70 dark:bg-neutral-900/70'
+        }`}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-600/30">
+            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-md ${
+              isAdultPortal
+                ? 'bg-rose-600 shadow-rose-600/30'
+                : 'bg-indigo-600 shadow-indigo-600/30'
+            }`}>
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-black text-neutral-900 dark:text-white">
-                  Group Links Admin Master Portal
+                  {isAdultPortal ? 'Adult 18+ Master Admin Portal' : 'Group Links Admin Master Portal'}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  /kiran8728
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  isAdultPortal
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                }`}>
+                  {isAdultPortal ? 'adult.grouplinks.app ONLY' : 'grouplinks.app/kiran8728'}
                 </span>
               </div>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Logged in as <strong>{AUTHORIZED_ADMIN_EMAIL}</strong> • Complete directory control
+                Logged in as <strong>{AUTHORIZED_ADMIN_EMAIL}</strong> •{' '}
+                {isAdultPortal ? 'Isolated 18+ directory management only' : 'Main directory control (non-adult groups)'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {!isAdultPortal && (
+              <a
+                href="https://adult.grouplinks.app/kiran8728"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-bold transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Adult 18+ Admin</span>
+              </a>
+            )}
             <button
               onClick={() => {
                 onLogout();
@@ -2629,12 +2737,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             onClick={() => setActiveTab('blog')}
             className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
               activeTab === 'blog'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                ? isAdultPortal
+                  ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold'
+                  : 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
                 : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
             }`}
           >
-            <BookOpen className="w-4 h-4 text-indigo-500" />
-            <span>Blog Writer (/blog)</span>
+            <BookOpen className={`w-4 h-4 ${isAdultPortal ? 'text-rose-500' : 'text-indigo-500'}`} />
+            <span>{isAdultPortal ? '18+ Blog Writer (/blog)' : 'Blog Writer (/blog)'}</span>
           </button>
 
           <button
@@ -2672,24 +2782,26 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             <span>⚖️ DMCA Reviews ({groups.filter(g => g.dmcaStatus === 'pending_review').length})</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('adsenseSafety')}
-            className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-              activeTab === 'adsenseSafety'
-                ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
-                : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            <span>🛡️ AdSense & Safety (Adult Filter)</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-              hideAdultContent
-                ? 'bg-emerald-500 text-white'
-                : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-            }`}>
-              {hideAdultContent ? 'Safe Mode ON' : '18+ Visible'}
-            </span>
-          </button>
+          {!isAdultPortal && (
+            <button
+              onClick={() => setActiveTab('adsenseSafety')}
+              className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+                activeTab === 'adsenseSafety'
+                  ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+              <span>🛡️ AdSense & Safety (Adult Filter)</span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                hideAdultContent
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+              }`}>
+                {hideAdultContent ? 'Safe Mode ON' : '18+ Visible'}
+              </span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('promotions')}
@@ -2703,29 +2815,33 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             <span>🚀 Promoted Groups (UPI)</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('userCredits')}
-            className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-              activeTab === 'userCredits'
-                ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
-                : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
-            }`}
-          >
-            <Coins className="w-4 h-4 text-emerald-500" />
-            <span>💰 Custom User Credits</span>
-          </button>
+          {!isAdultPortal && (
+            <button
+              onClick={() => setActiveTab('userCredits')}
+              className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+                activeTab === 'userCredits'
+                  ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
+              }`}
+            >
+              <Coins className="w-4 h-4 text-emerald-500" />
+              <span>💰 Custom User Credits</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('rewards')}
-            className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-              activeTab === 'rewards'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
-                : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
-            }`}
-          >
-            <Coins className="w-4 h-4 text-indigo-500" />
-            <span>⚙️ Reward Settings</span>
-          </button>
+          {!isAdultPortal && (
+            <button
+              onClick={() => setActiveTab('rewards')}
+              className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+                activeTab === 'rewards'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
+              }`}
+            >
+              <Coins className="w-4 h-4 text-indigo-500" />
+              <span>⚙️ Reward Settings</span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('notifications')}
@@ -6071,27 +6187,64 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       <span>• Active Ad Placements:</span>
                       <strong className="text-neutral-900 dark:text-white font-mono">{adsList.length}</strong>
                     </div>
+                    <label className="flex items-center justify-between pt-2 mt-1 border-t border-neutral-200/80 dark:border-neutral-700/80 cursor-pointer">
+                      <span className="font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+                        <span>Include Blog Posts (/blog)</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={includeBlogsInBackup}
+                        onChange={(e) => setIncludeBlogsInBackup(e.target.checked)}
+                        className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                      />
+                    </label>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleExportCompleteBackup}
-                  disabled={backupExporting}
-                  className="w-full py-3 px-4 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {backupExporting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Exporting Complete Master Backup...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-4 h-4" />
-                      <span>Download Master Backup (JSON)</span>
-                    </>
-                  )}
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleExportCompleteBackup}
+                    disabled={backupExporting}
+                    className="w-full py-3 px-4 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {backupExporting ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Exporting Complete Master Backup...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        <span>
+                          {includeBlogsInBackup
+                            ? 'Download Master Backup (Groups + Blog JSON)'
+                            : 'Download Groups Backup (JSON)'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportBlogPostsFromBackup}
+                    disabled={blogOnlyExporting}
+                    className="w-full py-2.5 px-4 text-xs font-bold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {blogOnlyExporting ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Exporting Blog Posts...</span>
+                      </>
+                    ) : (
+                      <>
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Export Blog Posts Only (JSON)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Box 2: Restore Backup */}
@@ -6142,6 +6295,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-300">
                       <div>📁 Groups: <strong className="text-neutral-900 dark:text-white font-mono">{backupPreview.totalGroups}</strong></div>
+                      <div>📝 Blog Posts: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{backupPreview.totalBlogPosts}</strong></div>
                       <div>💬 Comments: <strong className="text-indigo-600 dark:text-indigo-400 font-mono">{backupPreview.totalCommentsCount}</strong></div>
                       <div>⭐ Ratings: <strong className="text-amber-600 dark:text-amber-400 font-mono">{backupPreview.totalRatingsCount}</strong></div>
                       <div>📌 Pinned: <strong className="text-neutral-900 dark:text-white font-mono">{backupPreview.totalStickyCount}</strong></div>

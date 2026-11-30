@@ -1,4 +1,5 @@
 export type BlogPostStatus = 'draft' | 'published' | 'archived';
+export type BlogDomainScope = 'main' | 'adult';
 
 export interface BlogPost {
   id: string;
@@ -15,6 +16,7 @@ export interface BlogPost {
   seoTitle: string;
   seoDescription: string;
   status: BlogPostStatus;
+  domainScope?: BlogDomainScope;
   wordCount: number;
   readingTimeMinutes: number;
   seoScore: number;
@@ -37,6 +39,7 @@ export interface BlogPostInput {
   seoTitle?: string;
   seoDescription?: string;
   status?: BlogPostStatus;
+  domainScope?: BlogDomainScope;
   publishedAt?: string | null;
 }
 

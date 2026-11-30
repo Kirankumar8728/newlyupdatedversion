@@ -54,7 +54,7 @@ import {
   parseBlogBackupBundle,
   parseHtmlTxtBlogPost,
 } from '@/src/lib/blog-io';
-import { getAdminAuthHeaders } from '@/src/utils/adminAuth';
+import { getAdminAuthHeaders, isAdultAdminPortal, safeParseApiResponse } from '@/src/utils/adminAuth';
 
 type EditorMode = 'visual' | 'blocks' | 'html' | 'preview';
 
@@ -230,6 +230,9 @@ function serializeBlocksToHtml(blocks: ContentBlock[]): string {
 }
 
 export const AdminBlogManager: React.FC = () => {
+  const isAdultPortal = isAdultAdminPortal();
+  const blogHost = isAdultPortal ? 'adult.grouplinks.app' : 'grouplinks.app';
+  const blogOrigin = `https://${blogHost}`;
   const [view, setView] = useState<'list' | 'editor'>('list');
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [stats, setStats] = useState<BlogStats>({
@@ -282,7 +285,7 @@ export const AdminBlogManager: React.FC = () => {
 
   // Insert Link popover/modal state
   const [showInsertLinkModal, setShowInsertLinkModal] = useState<boolean>(false);
-  const [linkUrlInput, setLinkUrlInput] = useState<string>('https://grouplinks.app/');
+  const [linkUrlInput, setLinkUrlInput] = useState<string>(`${blogOrigin}/`);
   const [linkLabelInput, setLinkLabelInput] = useState<string>('');
 
   // Import / Export / Restore state
@@ -326,11 +329,13 @@ export const AdminBlogManager: React.FC = () => {
 
       const res = await fetch(`/api/admin/blog?${params.toString()}`, {
         headers: getAdminAuthHeaders(),
+        cache: 'no-store',
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to load blog articles.');
+      const parsed = await safeParseApiResponse(res);
+      if (!parsed.ok || !parsed.data?.success) {
+        throw new Error(parsed.error || parsed.data?.error || 'Failed to load blog articles.');
       }
+      const data = parsed.data;
       setPosts(Array.isArray(data.posts) ? data.posts : []);
       if (data.stats) setStats(data.stats);
     } catch (err: any) {
@@ -721,7 +726,7 @@ export const AdminBlogManager: React.FC = () => {
 
     const finalSlug = normalizeBlogSlug(slug || cleanTitle);
     if (!finalSlug) {
-      showNotice('error', 'Please set a valid custom URL slug for grouplinks.app/blog/.');
+      showNotice('error', `Please set a valid custom URL slug for ${blogHost}/blog/.`);
       return;
     }
 
@@ -758,10 +763,11 @@ export const AdminBlogManager: React.FC = () => {
         headers: getAdminAuthHeaders(),
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to save blog post.');
+      const parsed = await safeParseApiResponse(res);
+      if (!parsed.ok || !parsed.data?.success) {
+        throw new Error(parsed.error || parsed.data?.error || 'Failed to save blog post.');
       }
+      const data = parsed.data;
 
       const saved: BlogPost = data.post;
       setEditingId(saved.id);
@@ -847,9 +853,11 @@ export const AdminBlogManager: React.FC = () => {
       const dateStamp = new Date().toISOString().slice(0, 10);
       triggerDownload(
         new Blob([jsonText], { type: 'application/json;charset=utf-8' }),
-        `grouplinks-blog-backup-${dateStamp}.json`
+        isAdultPortal
+          ? `adult-grouplinks-blog-backup-${dateStamp}.json`
+          : `grouplinks-blog-backup-${dateStamp}.json`
       );
-      showNotice('success', `Exported ${stats.total} blog post(s) to JSON backup.`);
+      showNotice('success', `Exported ${stats.total} blog post(s) for ${blogHost} to JSON backup.`);
     } catch (err: any) {
       showNotice('error', err?.message || 'Export failed.');
     } finally {
@@ -1087,13 +1095,21 @@ export const AdminBlogManager: React.FC = () => {
           {/* Header & Telemetry Summary */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
             <div>
-              <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                <span>Blog Content Studio (/blog)</span>
+              <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <BookOpen className={`w-5 h-5 ${isAdultPortal ? 'text-rose-600 dark:text-rose-400' : 'text-indigo-600 dark:text-indigo-400'}`} />
+                <span>{isAdultPortal ? 'Adult 18+ Blog Content Studio (/blog)' : 'Blog Content Studio (/blog)'}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  isAdultPortal
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                }`}>
+                  {blogHost} ONLY
+                </span>
               </h2>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                Write, edit, and publish SEO-optimized articles with custom URLs, paragraphs, and images directly to{' '}
-                <span className="font-mono text-indigo-600 dark:text-indigo-400">grouplinks.app/blog/</span>.
+                Articles published here appear exclusively on{' '}
+                <span className={`font-mono ${isAdultPortal ? 'text-rose-600 dark:text-rose-400' : 'text-indigo-600 dark:text-indigo-400'}`}>{blogHost}/blog/</span>{' '}
+                and never leak across domains.
               </p>
             </div>
 
@@ -1406,23 +1422,25 @@ export const AdminBlogManager: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/60 space-y-3">
-                    <div className="text-xs font-extrabold text-neutral-900 dark:text-white">
-                      Restore Starter / Curated Posts
+                  {!isAdultPortal && (
+                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/60 space-y-3">
+                      <div className="text-xs font-extrabold text-neutral-900 dark:text-white">
+                        Restore Starter / Curated Posts
+                      </div>
+                      <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                        Restore built-in curated articles (including <strong>Ultimate Free Fire WhatsApp Group Links for Tournaments &amp; Diamonds</strong>) into your grouplinks.app blog database.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={isTransferring}
+                        onClick={handleRestoreStarterPosts}
+                        className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isTransferring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                        <span>Restore Starter Blog Posts</span>
+                      </button>
                     </div>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                      Restore built-in curated articles (including <strong>Ultimate Free Fire WhatsApp Group Links for Tournaments &amp; Diamonds</strong>) into your blog database.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={isTransferring}
-                      onClick={handleRestoreStarterPosts}
-                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {isTransferring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                      <span>Restore Starter Blog Posts</span>
-                    </button>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1522,7 +1540,7 @@ export const AdminBlogManager: React.FC = () => {
                   No blog posts yet
                 </h3>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto">
-                  Start writing SEO-friendly guides, WhatsApp/Telegram community spotlights, and announcements under grouplinks.app/blog/.
+                  Start writing SEO-friendly guides and announcements under {blogHost}/blog/.
                 </p>
                 <button
                   type="button"
@@ -1585,7 +1603,7 @@ export const AdminBlogManager: React.FC = () => {
                                   {post.title}
                                 </button>
                                 <div className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 truncate mt-0.5">
-                                  grouplinks.app/blog/{post.slug}
+                                  {blogHost}/blog/{post.slug}
                                 </div>
                               </div>
                             </div>
@@ -1813,7 +1831,7 @@ export const AdminBlogManager: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
-                      Custom URL under grouplinks.app/blog/
+                      Custom URL under {blogHost}/blog/
                     </label>
                     <button
                       type="button"
@@ -1832,7 +1850,7 @@ export const AdminBlogManager: React.FC = () => {
                   </div>
                   <div className="flex items-stretch rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 focus-within:ring-2 focus-within:ring-indigo-500/40">
                     <span className="px-3 py-2.5 text-xs font-mono text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800/90 border-r border-neutral-200 dark:border-neutral-700 flex items-center select-none shrink-0">
-                      https://grouplinks.app/blog/
+                      {blogOrigin}/blog/
                     </span>
                     <input
                       type="text"
@@ -2525,7 +2543,7 @@ export const AdminBlogManager: React.FC = () => {
                 </div>
                 <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 space-y-1">
                   <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono truncate">
-                    https://grouplinks.app/blog/{previewSlug}
+                    {blogOrigin}/blog/{previewSlug}
                   </div>
                   <div className="text-sm font-bold text-indigo-700 dark:text-indigo-400 line-clamp-1">
                     {effectiveSerpTitle}

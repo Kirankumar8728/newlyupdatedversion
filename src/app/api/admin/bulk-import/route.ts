@@ -61,10 +61,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const reqHost = (
+      req.headers.get('x-forwarded-host') ||
+      req.headers.get('host') ||
+      ''
+    ).toLowerCase().split(',')[0].trim();
+    const isAdultSub =
+      reqHost.startsWith('adult.') ||
+      reqHost.includes('adult.grouplinks.app') ||
+      req.headers.get('x-adult-subdomain') === 'true';
+
     const body = await req.json();
     const {
       text,
-      defaultCategory = 'General',
+      defaultCategory = isAdultSub ? 'Adult / 18+' : 'General',
       defaultLanguage = 'English',
       defaultRegion = 'Global',
       defaultTags = [],
@@ -200,8 +210,18 @@ export async function POST(req: NextRequest) {
         }
 
         const adultCheck = analyzeGroupContent({ title, description, customTags });
-        const isNsfw = category === 'Adult / 18+' || adultCheck.isAdult;
-        if (isNsfw) {
+        const detectedAdult = category === 'Adult / 18+' || adultCheck.isAdult;
+
+        if (!isAdultSub && detectedAdult) {
+          return {
+            url: rawUrl,
+            success: false,
+            error: 'Skipped: Adult 18+ links must be imported through the adult.grouplinks.app admin portal.',
+          };
+        }
+
+        const isNsfw = isAdultSub;
+        if (isAdultSub) {
           category = 'Adult / 18+';
         }
 

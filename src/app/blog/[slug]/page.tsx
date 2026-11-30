@@ -9,6 +9,7 @@ import { buildPageMetadata, generateBreadcrumbsJsonLd, getSiteUrl } from '@/src/
 import { SEOManager } from '@/src/lib/seo-manager';
 import { Breadcrumbs } from '@/src/components/Breadcrumbs';
 import { Footer } from '@/src/components/Footer';
+import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,8 @@ export async function generateMetadata(props: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await props.params;
-  const post = await getBlogPostBySlug(slug, false);
+  const isAdultSub = await isAdultSubdomainRequest();
+  const post = await getBlogPostBySlug(slug, false, isAdultSub ? 'adult' : 'main');
 
   if (!post) {
     return buildPageMetadata({
@@ -47,7 +49,7 @@ export async function generateMetadata(props: {
     authorName: post.authorName,
   });
 
-  return buildPageMetadata({
+  const meta = buildPageMetadata({
     title: resolvedSeo.title,
     description: resolvedSeo.description,
     pathname: `/blog/${post.slug}`,
@@ -60,24 +62,37 @@ export async function generateMetadata(props: {
       post.category,
     ].filter(Boolean),
   });
+
+  if (isAdultSub) {
+    const adultCanonical = `https://adult.grouplinks.app/blog/${post.slug}`;
+    return {
+      ...meta,
+      alternates: { ...(meta.alternates || {}), canonical: adultCanonical },
+      openGraph: meta.openGraph ? { ...meta.openGraph, url: adultCanonical } : undefined,
+    };
+  }
+
+  return meta;
 }
 
 export default async function BlogArticlePage(props: {
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await props.params;
-  const post = await getBlogPostBySlug(slug, false);
+  const isAdultSub = await isAdultSubdomainRequest();
+  const domainScope = isAdultSub ? 'adult' : 'main';
+  const post = await getBlogPostBySlug(slug, false, domainScope);
 
   if (!post) {
     notFound();
   }
 
-  const allPublished = await getPublishedBlogPosts({ limit: 8 });
+  const allPublished = await getPublishedBlogPosts({ limit: 8, domainScope });
   const relatedPosts = allPublished
     .filter((item) => item.slug !== post.slug)
     .slice(0, 3);
 
-  const siteUrl = getSiteUrl();
+  const siteUrl = isAdultSub ? 'https://adult.grouplinks.app' : getSiteUrl();
   const canonicalUrl = `${siteUrl}/blog/${post.slug}`;
 
   const breadcrumbs = [
@@ -137,27 +152,44 @@ export default async function BlogArticlePage(props: {
             href="/"
             className="text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            Group<span className="text-indigo-400">Links</span>
+            {isAdultSub ? (
+              <>
+                Adult<span className="text-rose-400">GroupLinks</span>
+              </>
+            ) : (
+              <>
+                Group<span className="text-indigo-400">Links</span>
+              </>
+            )}
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-300">
             <Link href="/" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Explore
+              {isAdultSub ? '18+ Groups' : 'Explore'}
             </Link>
-            <Link href="/categories" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Categories
-            </Link>
-            <Link href="/active24hours" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              24H Trending
-            </Link>
-            <Link href="/blog" className="text-indigo-400 whitespace-nowrap shrink-0">
+            {!isAdultSub && (
+              <>
+                <Link href="/categories" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
+                  Categories
+                </Link>
+                <Link href="/active24hours" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
+                  24H Trending
+                </Link>
+              </>
+            )}
+            <Link
+              href="/blog"
+              className={`${isAdultSub ? 'text-rose-400' : 'text-indigo-400'} whitespace-nowrap shrink-0`}
+            >
               Blog
             </Link>
           </nav>
 
           <Link
             href="/submit-group"
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            className={`px-4 py-2 rounded-xl text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+              isAdultSub ? 'bg-rose-600 hover:bg-rose-500' : 'bg-indigo-600 hover:bg-indigo-500'
+            }`}
           >
             Submit Group
           </Link>

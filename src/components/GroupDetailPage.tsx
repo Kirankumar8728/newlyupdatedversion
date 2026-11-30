@@ -38,7 +38,9 @@ import {
   Lock,
   Unlock,
   AlertTriangle,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Trophy,
+  BookOpen
 } from 'lucide-react';
 import { Group } from '../types';
 import { 
@@ -58,6 +60,8 @@ import {
   isGroupCurrentlySticky,
   get24HourCycleExpiration,
   categoryToSlug,
+  countryToSlug,
+  languageToSlug,
   getGroupUrlPath,
   getGroupRulesPath,
   getGroupJoinPath,
@@ -73,6 +77,9 @@ import {
   tagToSlug,
   isGenericGroupTitle
 } from '../utils/helpers';
+import { analyzeGroupContent } from '@/src/lib/group-content-analyzer';
+import type { GroupPopularityRankSummary } from '@/src/lib/groups-dal';
+import { GroupPopularityRankCard } from './GroupPopularityRankCard';
 import { fireConfetti } from '../utils/confetti';
 import { PlatformIcon } from './PlatformIcon';
 import { AdultConsentModal } from './AdultConsentModal';
@@ -80,17 +87,18 @@ import { AdDisplay } from './AdDisplay';
 import { Breadcrumbs } from './Breadcrumbs';
 import { Footer } from './Footer';
 import { GroupCard } from './GroupCard';
+import dynamic from 'next/dynamic';
 import { Header } from './Header';
-import { AuthModal } from './AuthModal';
-import { UserDashboardView } from './UserDashboardView';
 import { useAuth } from './AuthProvider';
-import { AdminLoginModal } from './AdminLoginModal';
-import { AdminDashboardModal } from './AdminDashboardModal';
-import { BoostPaymentModal } from './BoostPaymentModal';
 import { GroupReviewsAndComments } from './GroupReviewsAndComments';
 import { GroupReportSection } from './GroupReportSection';
-import { GroupFeedbackModal } from './GroupFeedbackModal';
-import { checkAdminSession, clearAdminSession, getAdminAuthHeaders } from '../utils/adminAuth';
+const AuthModal = dynamic(() => import('./AuthModal').then(m => m.AuthModal));
+const UserDashboardView = dynamic(() => import('./UserDashboardView').then(m => m.UserDashboardView));
+const AdminLoginModal = dynamic(() => import('./AdminLoginModal').then(m => m.AdminLoginModal));
+const AdminDashboardModal = dynamic(() => import('./AdminDashboardModal').then(m => m.AdminDashboardModal));
+const BoostPaymentModal = dynamic(() => import('./BoostPaymentModal').then(m => m.BoostPaymentModal));
+const GroupFeedbackModal = dynamic(() => import('./GroupFeedbackModal').then(m => m.GroupFeedbackModal));
+import { checkAdminSession, clearAdminSession, getAdminAuthHeaders, getAdminSessionToken } from '../utils/adminAuth';
 import { triggerGroupRescrapeAction } from '@/src/app/actions/rescrape';
 
 interface GroupDetailPageProps {
@@ -104,6 +112,7 @@ interface GroupDetailPageProps {
   onSelectTag?: (tag: string) => void;
   onBoostClick?: (group: Group) => void;
   relatedGroups?: Group[];
+  initialPopularityRank?: GroupPopularityRankSummary | null;
 }
 
 export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
@@ -117,8 +126,10 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
   onSelectTag,
   onBoostClick,
   relatedGroups = [],
+  initialPopularityRank = null,
 }) => {
   const [group, setGroup] = useState<Group>(initialGroup);
+  const contentAnalysis = React.useMemo(() => analyzeGroupContent(group), [group]);
 
   React.useEffect(() => {
     setGroup(initialGroup);
@@ -181,7 +192,7 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
     try {
       let sessionToken = '';
       if (typeof window !== 'undefined') {
-        sessionToken = localStorage.getItem('gl_admin_session') || localStorage.getItem('nexus_admin_session') || 'kiran8728';
+        sessionToken = getAdminSessionToken() || '';
       }
       
       // Execute Next.js Server Action
@@ -838,19 +849,92 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
               <span>About this Community</span>
             </h2>
             
-            {group.description ? (
+            {group.description && group.description.trim().length > 0 ? (
               <div className="p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xs">
                 <p className="text-sm sm:text-base text-neutral-800 dark:text-neutral-200 leading-relaxed font-normal whitespace-pre-line">
                   {group.description}
                 </p>
               </div>
-            ) : (
-              <div className="p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xs">
-                <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 italic">
-                  No detailed description provided yet for this community. Click Join above to connect with members and participate in active discussions.
-                </p>
+            ) : null}
+
+            {/* Original, Plagiarism-Free Editorial Overview & Safety Guide */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Community Editorial Overview</span>
+                </h3>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Plagiarism-Free Verified · {contentAnalysis.originality.score}/100</span>
+                </span>
               </div>
-            )}
+
+              <div className="space-y-3 text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                {contentAnalysis.deepOverview.map((paragraph, pIdx) => (
+                  <p key={pIdx}>{paragraph}</p>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-neutral-200/70 dark:border-neutral-800">
+                <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/70 dark:border-neutral-700/60 space-y-2">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700 dark:text-neutral-200 flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>Key Community Highlights</span>
+                  </h4>
+                  <ul className="space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+                    {contentAnalysis.highlights.map((item, hIdx) => (
+                      <li key={hIdx} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/70 dark:border-neutral-700/60 space-y-2">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700 dark:text-neutral-200 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Joining &amp; Safety Tips</span>
+                  </h4>
+                  <ul className="space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+                    {contentAnalysis.bestPractices.slice(0, 3).map((tip, tIdx) => (
+                      <li key={tIdx} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              {/* Frequently Asked Questions */}
+              <div className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800 space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700 dark:text-neutral-200 flex items-center gap-1.5">
+                  <HelpCircle className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Frequently Asked Questions</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {contentAnalysis.faqs.map((faq, fIdx) => (
+                    <div
+                      key={fIdx}
+                      className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200/70 dark:border-neutral-700/50 space-y-1"
+                    >
+                      <h5 className="text-xs font-bold text-neutral-900 dark:text-white leading-snug">
+                        {faq.question}
+                      </h5>
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                        {faq.answer}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                {contentAnalysis.originality.summary}
+              </p>
+            </div>
 
             {/* Publication Date & Author Attribution */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-neutral-500 dark:text-neutral-400 border-t border-neutral-200/80 dark:border-neutral-700/80" suppressHydrationWarning>
@@ -1037,6 +1121,14 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
         />
       </section>
 
+      {/* Popularity Rank (24-Hour & 7-Day Home Page Spotlight Chances + Ranking Page Buttons) */}
+      <div className="pt-2">
+        <GroupPopularityRankCard
+          group={group}
+          initialRank={initialPopularityRank}
+        />
+      </div>
+
       {/* Community Report Section with Reason Dropdown & Custom Message */}
       <section id="group-report-container" className="pt-2">
         <GroupReportSection group={group} />
@@ -1112,6 +1204,121 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
           </div>
         </section>
       )}
+
+      {/* Clean Internal SEO Discovery & Ranking Hub Links */}
+      <section className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
+            <Compass className="w-4 h-4 text-indigo-500" />
+            <span>Explore Related Directories &amp; Rankings</span>
+          </h2>
+        </div>
+
+        <nav aria-label="Related directory hubs" className="flex flex-wrap gap-2">
+          {isAdult ? (
+            <>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition-colors"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>All 18+ Adult Groups</span>
+              </Link>
+              <Link
+                href="/active24hours"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/25 transition-colors"
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>24-Hour Ranking</span>
+              </Link>
+              <Link
+                href="/active7days"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 transition-colors"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>7-Day Ranking</span>
+              </Link>
+              <Link
+                href="/blog"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>18+ Editorial Blog</span>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href={getPlatformListingUrl(group.platform)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+              >
+                <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                <span>All {getPlatformPluralLabel(group.platform)}</span>
+              </Link>
+
+              <Link
+                href={`/category/${categoryToSlug(group.category)}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+              >
+                <Tag className="w-3.5 h-3.5 text-emerald-500" />
+                <span>{group.category} Groups</span>
+              </Link>
+
+              <Link
+                href={`/explore/${group.platform}-${categoryToSlug(group.category)}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                <span>{PLATFORM_CONFIGS[group.platform]?.name || group.platform} {group.category}</span>
+              </Link>
+
+              {group.region && (
+                <Link
+                  href={`/country/${countryToSlug(group.region)}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+                >
+                  <Globe className="w-3.5 h-3.5 text-sky-500" />
+                  <span>{group.region} Communities</span>
+                </Link>
+              )}
+
+              {group.language && (
+                <Link
+                  href={`/language/${languageToSlug(group.language)}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+                >
+                  <Languages className="w-3.5 h-3.5 text-teal-500" />
+                  <span>{group.language} Groups</span>
+                </Link>
+              )}
+
+              <Link
+                href="/active24hours"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition-colors"
+              >
+                <Flame className="w-3.5 h-3.5 text-amber-500" />
+                <span>24-Hour Ranking</span>
+              </Link>
+
+              <Link
+                href="/active7days"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30 transition-colors"
+              >
+                <Trophy className="w-3.5 h-3.5 text-indigo-500" />
+                <span>7-Day Ranking</span>
+              </Link>
+
+              <Link
+                href="/blog"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-indigo-50 dark:bg-neutral-800 dark:hover:bg-indigo-950/60 text-neutral-800 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-neutral-200/80 dark:border-neutral-700 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-rose-500" />
+                <span>Community Blog</span>
+              </Link>
+            </>
+          )}
+        </nav>
+      </section>
 
       {/* Trust & Safety Notice */}
       <section className="p-5 rounded-2xl bg-neutral-100 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700/60 space-y-2 text-xs text-neutral-600 dark:text-neutral-400">

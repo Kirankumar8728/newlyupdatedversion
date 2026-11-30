@@ -38,10 +38,12 @@ export async function GET(req: NextRequest) {
     const isAdultSub =
       host.startsWith('adult.') ||
       host.includes('adult.grouplinks.app') ||
-      req.headers.get('x-adult-subdomain') === 'true';
+      req.headers.get('x-adult-subdomain') === 'true' ||
+      searchParams.get('subdomain') === 'adult';
 
-    const showAdultOnly = searchParams.get('showAdultOnly') === 'true' || isAdultSub;
-    const includeAdult = searchParams.get('includeAdult') === 'true' || searchParams.get('adminMode') === 'true' || isAdultSub;
+    // Strict domain isolation: adult groups ONLY on adult.grouplinks.app, NEVER on grouplinks.app
+    const showAdultOnly = isAdultSub;
+    const includeAdult = isAdultSub;
     const stickyOnly = searchParams.get('stickyOnly') === 'true';
     const forDirectPromotedPage = searchParams.get('forDirectPromotedPage') === 'true';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
@@ -110,11 +112,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Group invite URL is required' }, { status: 400, headers: REALTIME_NO_CACHE_HEADERS });
     }
 
-    if (isAdultContentHidden() && (body.isNsfw || body.category === 'Adult / 18+')) {
+    const reqHost = (
+      req.headers.get('x-forwarded-host') ||
+      req.headers.get('host') ||
+      ''
+    ).toLowerCase().split(',')[0].trim();
+    const isAdultSub =
+      reqHost.startsWith('adult.') ||
+      reqHost.includes('adult.grouplinks.app') ||
+      req.headers.get('x-adult-subdomain') === 'true';
+
+    const requestedAdult = Boolean(
+      body.isNsfw ||
+      ['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(
+        String(body.category || '').trim().toLowerCase()
+      )
+    );
+
+    if (!isAdultSub && requestedAdult) {
       return NextResponse.json(
-        { success: false, error: 'Adult communities cannot be submitted at this time while AdSense compliance mode is active.' },
+        {
+          success: false,
+          error: 'Adult 18+ groups can only be submitted and listed on https://adult.grouplinks.app.',
+        },
         { status: 400, headers: REALTIME_NO_CACHE_HEADERS }
       );
+    }
+
+    if (isAdultSub) {
+      body.isNsfw = true;
+      body.category = 'Adult / 18+';
     }
 
     const rawUrl = body.url.trim();
@@ -227,15 +254,30 @@ export async function POST(req: NextRequest) {
     }
 
 
-    let cleanCategory = body.isNsfw
+    let cleanCategory = isAdultSub
       ? 'Adult / 18+'
       : (body.category || fetchedMetadata?.suggestedCategory || 'General');
 
-    if ((!cleanCategory || cleanCategory === 'Tech & Programming' || cleanCategory === 'General') && fetchedMetadata?.suggestedCategory && fetchedMetadata.suggestedCategory !== 'General') {
+    if (
+      !isAdultSub &&
+      (!cleanCategory || cleanCategory === 'Tech & Programming' || cleanCategory === 'General') &&
+      fetchedMetadata?.suggestedCategory &&
+      fetchedMetadata.suggestedCategory !== 'General' &&
+      fetchedMetadata.suggestedCategory !== 'Adult / 18+'
+    ) {
       cleanCategory = fetchedMetadata.suggestedCategory;
     }
 
-    const isAdultGroupCheck = (cleanCategory === 'Adult / 18+') || body.isNsfw || (fetchedMetadata && (fetchedMetadata.suggestedCategory === 'Adult / 18+' || fetchedMetadata.isNsfw));
+    const isAdultGroupCheck = isAdultSub;
+    if (!isAdultSub && (cleanCategory === 'Adult / 18+' || fetchedMetadata?.isNsfw)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Adult 18+ groups can only be submitted on https://adult.grouplinks.app.',
+        },
+        { status: 400, headers: REALTIME_NO_CACHE_HEADERS }
+      );
+    }
 
     // Images: Process custom or scraped image to local WebP if external
     let rawImageUrl = (body.imageUrl || body.bannerUrl || '').trim();

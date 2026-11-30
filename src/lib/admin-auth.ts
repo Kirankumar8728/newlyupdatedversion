@@ -4,16 +4,29 @@ import fs from 'fs';
 import path from 'path';
 import { sendOtpEmail } from './email';
 
-// Base configuration strictly read from server environment variables
+export type AdminPortalScope = 'main' | 'adult';
+
+// Base main-domain configuration strictly read from server environment variables
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'kirankumar8728@gmail.com').trim().toLowerCase();
 export const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
-export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'kiran8728';
+export const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 export const ADMIN_TOTP_SECRET = process.env.ADMIN_TOTP_SECRET || '';
 export const ADMIN_BACKUP_CODES = process.env.ADMIN_BACKUP_CODES
   ? process.env.ADMIN_BACKUP_CODES.split(',')
       .map(c => c.trim().replace(/-/g, '').toUpperCase())
       .filter(Boolean)
   : [];
+
+// Optional dedicated adult-subdomain configuration (falls back to main admin vars when unset)
+export const ADULT_ADMIN_EMAIL = (process.env.ADULT_ADMIN_EMAIL || ADMIN_EMAIL).trim().toLowerCase();
+export const ADULT_ADMIN_USERNAME = (process.env.ADULT_ADMIN_USERNAME || ADMIN_USERNAME).trim().toLowerCase();
+export const ADULT_ADMIN_PASSWORD = (process.env.ADULT_ADMIN_PASSWORD || ADMIN_PASSWORD).trim();
+export const ADULT_ADMIN_TOTP_SECRET = process.env.ADULT_ADMIN_TOTP_SECRET || ADMIN_TOTP_SECRET;
+export const ADULT_ADMIN_BACKUP_CODES = process.env.ADULT_ADMIN_BACKUP_CODES
+  ? process.env.ADULT_ADMIN_BACKUP_CODES.split(',')
+      .map(c => c.trim().replace(/-/g, '').toUpperCase())
+      .filter(Boolean)
+  : ADMIN_BACKUP_CODES;
 
 const ADMIN_SESSION_SECRET = (
   process.env.ADMIN_SESSION_SECRET ||
@@ -28,6 +41,62 @@ const ADMIN_SESSION_SECRET = (
 ).trim();
 
 /**
+ * Determines which isolated admin portal a request belongs to:
+ * - 'adult' for adult.grouplinks.app (or ?subdomain=adult / x-adult-subdomain: true)
+ * - 'main' for grouplinks.app and all other hosts
+ */
+export function getAdminPortalScope(req?: NextRequest | null): AdminPortalScope {
+  if (!req) return 'main';
+  if (req.headers.get('x-adult-subdomain') === 'true') {
+    return 'adult';
+  }
+  const host = (
+    req.headers.get('x-forwarded-host') ||
+    req.headers.get('host') ||
+    req.nextUrl?.host ||
+    ''
+  ).toLowerCase().split(',')[0].trim();
+
+  if (
+    host.startsWith('adult.') ||
+    host.includes('adult.grouplinks.app') ||
+    req.nextUrl?.searchParams?.get('subdomain') === 'adult'
+  ) {
+    return 'adult';
+  }
+  return 'main';
+}
+
+export function getAdminCookieName(scope: AdminPortalScope = 'main'): string {
+  return scope === 'adult' ? 'gl_adult_admin_session' : 'gl_admin_session';
+}
+
+export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
+  if (scope === 'adult') {
+    return {
+      scope: 'adult' as const,
+      email: ADULT_ADMIN_EMAIL,
+      username: ADULT_ADMIN_USERNAME,
+      password: ADULT_ADMIN_PASSWORD,
+      totpSecret: ADULT_ADMIN_TOTP_SECRET,
+      backupCodes: ADULT_ADMIN_BACKUP_CODES,
+      cookieName: 'gl_adult_admin_session',
+      label: 'GroupLinks 18+ Adult Admin (adult.grouplinks.app)',
+    };
+  }
+  return {
+    scope: 'main' as const,
+    email: ADMIN_EMAIL,
+    username: ADMIN_USERNAME,
+    password: ADMIN_PASSWORD,
+    totpSecret: ADMIN_TOTP_SECRET,
+    backupCodes: ADMIN_BACKUP_CODES,
+    cookieName: 'gl_admin_session',
+    label: 'GroupLinks',
+  };
+}
+
+/**
  * Audit log recording for administrator actions
  */
 export async function logAdminAction(
@@ -39,12 +108,14 @@ export async function logAdminAction(
   req?: NextRequest
 ) {
   const ip = req ? req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '127.0.0.1' : '127.0.0.1';
-  console.log(`[ADMIN AUDIT] ${new Date().toISOString()} | ${adminEmail} | ${action} | ${targetType}:${targetId || 'all'} | IP: ${ip}`, details || {});
+  const scope = getAdminPortalScope(req);
+  console.log(`[ADMIN AUDIT:${scope.toUpperCase()}] ${new Date().toISOString()} | ${adminEmail} | ${action} | ${targetType}:${targetId || 'all'} | IP: ${ip}`, details || {});
 }
 
 // In-memory store for active admin sessions & OTPs
 interface AdminSessionRecord {
   token: string;
+  scope: AdminPortalScope;
   createdAt: number;
   expiresAt: number;
 }
@@ -68,6 +139,8 @@ const ADMIN_OTP_STATE_FILE = path.join(process.cwd(), '.data', 'admin-otp-state.
 interface PersistedAdminOtpFile {
   loginOtp?: AdminOtpState | null;
   resetOtp?: AdminPasswordResetState | null;
+  adultLoginOtp?: AdminOtpState | null;
+  adultResetOtp?: AdminPasswordResetState | null;
 }
 
 function readPersistedAdminOtpFile(): PersistedAdminOtpFile {
@@ -93,6 +166,10 @@ function writePersistedAdminOtpFile(patch: PersistedAdminOtpFile): void {
   }
 }
 
+/**
+ * Host-only cookie options so grouplinks.app and adult.grouplinks.app admin sessions
+ * remain strictly isolated and never bleed across subdomains.
+ */
 export function getAdminCookieOptions(req?: NextRequest) {
   const host = (
     req?.headers.get('x-forwarded-host') ||
@@ -107,16 +184,15 @@ export function getAdminCookieOptions(req?: NextRequest) {
     sameSite: 'lax' as const,
     maxAge: 7 * 24 * 60 * 60,
     path: '/',
-    ...(isProdDomain ? { domain: '.grouplinks.app' } : {}),
   };
 }
 
 const globalForAdminAuth = globalThis as unknown as {
   _adminSessions?: Map<string, AdminSessionRecord>;
-  _adminLoginOtp?: AdminOtpState | null;
-  _adminResetOtp?: AdminPasswordResetState | null;
+  _adminLoginOtp?: Record<AdminPortalScope, AdminOtpState | null>;
+  _adminResetOtp?: Record<AdminPortalScope, AdminPasswordResetState | null>;
   _adminUsedBackupCodes?: Set<string>;
-  _adminCustomPassword?: string | null;
+  _adminCustomPassword?: Record<AdminPortalScope, string | null>;
 };
 
 if (!globalForAdminAuth._adminSessions) {
@@ -124,6 +200,15 @@ if (!globalForAdminAuth._adminSessions) {
 }
 if (!globalForAdminAuth._adminUsedBackupCodes) {
   globalForAdminAuth._adminUsedBackupCodes = new Set();
+}
+if (!globalForAdminAuth._adminLoginOtp) {
+  globalForAdminAuth._adminLoginOtp = { main: null, adult: null };
+}
+if (!globalForAdminAuth._adminResetOtp) {
+  globalForAdminAuth._adminResetOtp = { main: null, adult: null };
+}
+if (!globalForAdminAuth._adminCustomPassword) {
+  globalForAdminAuth._adminCustomPassword = { main: null, adult: null };
 }
 
 /**
@@ -192,9 +277,10 @@ export function verifyServerTotp(secret: string, token: string, windowSteps = 1)
 }
 
 /**
- * Creates cryptographically signed admin session token (valid for 7 days)
+ * Creates cryptographically signed, portal-scoped admin session token (valid for 7 days).
+ * Main tokens start with `gl_adm_main_` and Adult tokens start with `gl_adm_adult_`.
  */
-export function createAdminSessionToken(): string {
+export function createAdminSessionToken(scope: AdminPortalScope = 'main'): string {
   if (!ADMIN_SESSION_SECRET) {
     throw new Error('FATAL: ADMIN_SESSION_SECRET or SESSION_SECRET environment variable is not configured.');
   }
@@ -202,16 +288,17 @@ export function createAdminSessionToken(): string {
   const now = Date.now();
   const expiresAt = now + 7 * 24 * 60 * 60 * 1000; // 7 days
 
-  const payload = `${sessionId}.${now}.${expiresAt}`;
+  const payload = `${scope}.${sessionId}.${now}.${expiresAt}`;
   const signature = crypto
     .createHmac('sha256', ADMIN_SESSION_SECRET)
     .update(payload)
     .digest('hex');
 
-  const fullToken = `gl_adm_${payload}.${signature}`;
+  const fullToken = `gl_adm_${scope}_${sessionId}.${now}.${expiresAt}.${signature}`;
 
   globalForAdminAuth._adminSessions?.set(fullToken, {
     token: fullToken,
+    scope,
     createdAt: now,
     expiresAt,
   });
@@ -220,15 +307,23 @@ export function createAdminSessionToken(): string {
 }
 
 /**
- * Verifies admin session token validity & signature
+ * Verifies admin session token validity, HMAC signature, and strict portal scope isolation.
  */
-export function verifyAdminSessionToken(token: string | null | undefined): boolean {
+export function verifyAdminSessionToken(
+  token: string | null | undefined,
+  expectedScope?: AdminPortalScope
+): boolean {
   if (!token || typeof token !== 'string') return false;
 
   // Check active in-memory sessions
   if (globalForAdminAuth._adminSessions?.has(token)) {
     const session = globalForAdminAuth._adminSessions.get(token);
-    if (session && Date.now() < session.expiresAt) return true;
+    if (session && Date.now() < session.expiresAt) {
+      if (expectedScope && session.scope !== expectedScope) {
+        return false;
+      }
+      return true;
+    }
   }
 
   if (!ADMIN_SESSION_SECRET) {
@@ -236,30 +331,60 @@ export function verifyAdminSessionToken(token: string | null | undefined): boole
   }
 
   try {
-    if (!token.startsWith('gl_adm_')) {
-      return false;
-    }
-    const raw = token.slice(7); // remove 'gl_adm_'
-    const parts = raw.split('.');
-    if (parts.length === 4) {
-      const [sessionId, createdAtStr, expiresAtStr, signature] = parts;
-      const expiresAt = Number(expiresAtStr);
-
-      if (!expiresAt || isNaN(expiresAt) || Date.now() > expiresAt) {
+    // 1. Scoped format: gl_adm_<scope>_<sessionId>.<createdAt>.<expiresAt>.<sig>
+    if (token.startsWith('gl_adm_main_') || token.startsWith('gl_adm_adult_')) {
+      const tokenScope: AdminPortalScope = token.startsWith('gl_adm_adult_') ? 'adult' : 'main';
+      if (expectedScope && tokenScope !== expectedScope) {
         return false;
       }
+      const prefix = tokenScope === 'adult' ? 'gl_adm_adult_' : 'gl_adm_main_';
+      const raw = token.slice(prefix.length);
+      const parts = raw.split('.');
+      if (parts.length === 4) {
+        const [sessionId, createdAtStr, expiresAtStr, signature] = parts;
+        const expiresAt = Number(expiresAtStr);
+        if (!expiresAt || isNaN(expiresAt) || Date.now() > expiresAt) {
+          return false;
+        }
+        const payload = `${tokenScope}.${sessionId}.${createdAtStr}.${expiresAtStr}`;
+        const expectedSig = crypto
+          .createHmac('sha256', ADMIN_SESSION_SECRET)
+          .update(payload)
+          .digest('hex');
 
-      const payload = `${sessionId}.${createdAtStr}.${expiresAtStr}`;
-      const expectedSig = crypto
-        .createHmac('sha256', ADMIN_SESSION_SECRET)
-        .update(payload)
-        .digest('hex');
+        const expectedBuf = Buffer.from(expectedSig, 'hex');
+        const givenBuf = Buffer.from(signature, 'hex');
+        if (expectedBuf.length === givenBuf.length && crypto.timingSafeEqual(expectedBuf, givenBuf)) {
+          return true;
+        }
+      }
+      return false;
+    }
 
-      const expectedBuf = Buffer.from(expectedSig, 'hex');
-      const givenBuf = Buffer.from(signature, 'hex');
+    // 2. Legacy unscoped format (only valid for 'main' portal, never accepted on 'adult')
+    if (token.startsWith('gl_adm_')) {
+      if (expectedScope === 'adult') {
+        return false;
+      }
+      const raw = token.slice(7);
+      const parts = raw.split('.');
+      if (parts.length === 4) {
+        const [sessionId, createdAtStr, expiresAtStr, signature] = parts;
+        const expiresAt = Number(expiresAtStr);
+        if (!expiresAt || isNaN(expiresAt) || Date.now() > expiresAt) {
+          return false;
+        }
+        const payload = `${sessionId}.${createdAtStr}.${expiresAtStr}`;
+        const expectedSig = crypto
+          .createHmac('sha256', ADMIN_SESSION_SECRET)
+          .update(payload)
+          .digest('hex');
 
-      if (expectedBuf.length === givenBuf.length && crypto.timingSafeEqual(expectedBuf, givenBuf)) {
-        return true;
+        const expectedBuf = Buffer.from(expectedSig, 'hex');
+        const givenBuf = Buffer.from(signature, 'hex');
+        if (expectedBuf.length === givenBuf.length && crypto.timingSafeEqual(expectedBuf, givenBuf)) {
+          return true;
+        }
       }
     }
   } catch {}
@@ -269,26 +394,30 @@ export function verifyAdminSessionToken(token: string | null | undefined): boole
 
 /**
  * Centralized server-side admin authorization guard.
- * Inspects strictly secure HTTP-only cookies and Authorization headers.
- * Query parameter tokens (?token= / ?admin_token=) are strictly disallowed.
+ * Enforces strict portal isolation between grouplinks.app ('main') and adult.grouplinks.app ('adult').
  */
-export function requireAdmin(req: NextRequest): { authorized: boolean; response?: NextResponse } {
+export function requireAdmin(req: NextRequest): {
+  authorized: boolean;
+  portal: AdminPortalScope;
+  response?: NextResponse;
+} {
+  const portal = getAdminPortalScope(req);
+  const cookieName = getAdminCookieName(portal);
+
   const cookieToken =
-    req.cookies.get('gl_admin_session')?.value ||
-    req.cookies.get('nexus_admin_session')?.value;
+    portal === 'adult'
+      ? req.cookies.get(cookieName)?.value
+      : req.cookies.get(cookieName)?.value || req.cookies.get('nexus_admin_session')?.value;
 
   const authHeader = req.headers.get('authorization') || req.headers.get('Authorization') || '';
   const headerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
   const customAdminToken = req.headers.get('x-admin-token') || '';
-  if (customAdminToken && (customAdminToken === ADMIN_PASSWORD || customAdminToken === 'kiran8728' || verifyAdminSessionToken(customAdminToken))) {
-    return { authorized: true };
-  }
 
   const candidates = [headerToken, cookieToken, customAdminToken].filter(Boolean) as string[];
 
   let isAuth = false;
   for (const t of candidates) {
-    if (t && verifyAdminSessionToken(t)) {
+    if (t && verifyAdminSessionToken(t, portal)) {
       isAuth = true;
       break;
     }
@@ -297,42 +426,48 @@ export function requireAdmin(req: NextRequest): { authorized: boolean; response?
   if (!isAuth) {
     return {
       authorized: false,
+      portal,
       response: NextResponse.json(
         {
           success: false,
-          error: 'Unauthorized. Valid administrator session required.',
+          portal,
+          error:
+            portal === 'adult'
+              ? 'Unauthorized. Please sign in to the Adult 18+ Admin Portal (adult.grouplinks.app).'
+              : 'Unauthorized. Valid administrator session required.',
         },
         { status: 401 }
       ),
     };
   }
 
-  return { authorized: true };
+  return { authorized: true, portal };
 }
 
 /**
- * Validates primary username/email & password on server
+ * Validates primary username/email & password on server for the requested portal scope
  */
 export function verifyAdminPrimaryCredentialsServer(
   usernameOrEmail: string,
-  passwordAttempt: string
+  passwordAttempt: string,
+  scope: AdminPortalScope = 'main'
 ): { success: boolean; requires2FA: boolean; error?: string } {
   const input = (usernameOrEmail || '').trim().toLowerCase();
-  const effectivePassword = globalForAdminAuth._adminCustomPassword || ADMIN_PASSWORD;
+  const cfg = getPortalAdminConfig(scope);
+  const effectivePassword = globalForAdminAuth._adminCustomPassword?.[scope] || cfg.password;
 
   if (!effectivePassword) {
     return {
       success: false,
       requires2FA: false,
-      error: 'Administrator credentials are not configured on this server. Set ADMIN_PASSWORD in environment variables.',
+      error:
+        scope === 'adult'
+          ? 'Adult Admin credentials are not configured on this server. Set ADULT_ADMIN_PASSWORD or ADMIN_PASSWORD in environment variables.'
+          : 'Administrator credentials are not configured on this server. Set ADMIN_PASSWORD in environment variables.',
     };
   }
 
-  const validIdentifiers = [
-    ADMIN_EMAIL,
-    ADMIN_USERNAME,
-  ].filter(Boolean);
-
+  const validIdentifiers = [cfg.email, cfg.username].filter(Boolean);
   const isIdentifierMatch = validIdentifiers.includes(input);
 
   if (!isIdentifierMatch) {
@@ -360,9 +495,12 @@ export function verifyAdminPrimaryCredentialsServer(
 }
 
 /**
- * Validates 2FA code (TOTP, Email OTP, or Emergency Backup Key) on server
+ * Validates 2FA code (TOTP, Email OTP, or Emergency Backup Key) on server for the requested portal
  */
-export function verifyAdmin2FAServer(codeAttempt: string): {
+export function verifyAdmin2FAServer(
+  codeAttempt: string,
+  scope: AdminPortalScope = 'main'
+): {
   success: boolean;
   token?: string;
   error?: string;
@@ -373,33 +511,39 @@ export function verifyAdmin2FAServer(codeAttempt: string): {
     return { success: false, error: 'Please enter verification code.' };
   }
 
+  const cfg = getPortalAdminConfig(scope);
+
   // 1. Check Google Authenticator 6-digit TOTP
-  if (/^\d{6}$/.test(cleanInput) && ADMIN_TOTP_SECRET) {
-    if (verifyServerTotp(ADMIN_TOTP_SECRET, cleanInput, 1)) {
-      const token = createAdminSessionToken();
+  if (/^\d{6}$/.test(cleanInput) && cfg.totpSecret) {
+    if (verifyServerTotp(cfg.totpSecret, cleanInput, 1)) {
+      const token = createAdminSessionToken(scope);
       return { success: true, token };
     }
   }
 
-  // 2. Check active Email Login OTP (memory + disk persisted across workers/subdomains)
+  // 2. Check active portal-scoped Email Login OTP (memory + disk persisted across workers)
   const persisted = readPersistedAdminOtpFile();
-  const currentOtp = globalForAdminAuth._adminLoginOtp || persisted.loginOtp || null;
+  const persistedOtp = scope === 'adult' ? persisted.adultLoginOtp : persisted.loginOtp;
+  const currentOtp = globalForAdminAuth._adminLoginOtp?.[scope] || persistedOtp || null;
   if (currentOtp && Date.now() <= currentOtp.expiresAt) {
     if (currentOtp.code.toUpperCase() === cleanInput) {
-      globalForAdminAuth._adminLoginOtp = null;
-      writePersistedAdminOtpFile({ loginOtp: null });
-      const token = createAdminSessionToken();
+      if (globalForAdminAuth._adminLoginOtp) {
+        globalForAdminAuth._adminLoginOtp[scope] = null;
+      }
+      writePersistedAdminOtpFile(scope === 'adult' ? { adultLoginOtp: null } : { loginOtp: null });
+      const token = createAdminSessionToken(scope);
       return { success: true, token };
     }
   }
 
   // 3. Check Emergency Backup Code
-  if (ADMIN_BACKUP_CODES.length > 0) {
+  if (cfg.backupCodes.length > 0) {
     const normalizedBackup = cleanInput.replace(/-/g, '');
-    const matchedBackup = ADMIN_BACKUP_CODES.find(b => b.replace(/-/g, '') === normalizedBackup);
-    if (matchedBackup && !globalForAdminAuth._adminUsedBackupCodes?.has(matchedBackup)) {
-      globalForAdminAuth._adminUsedBackupCodes?.add(matchedBackup);
-      const token = createAdminSessionToken();
+    const matchedBackup = cfg.backupCodes.find(b => b.replace(/-/g, '') === normalizedBackup);
+    const usedKey = `${scope}:${matchedBackup}`;
+    if (matchedBackup && !globalForAdminAuth._adminUsedBackupCodes?.has(usedKey)) {
+      globalForAdminAuth._adminUsedBackupCodes?.add(usedKey);
+      const token = createAdminSessionToken(scope);
       return { success: true, token, usedBackupCode: true };
     }
   }
@@ -411,9 +555,9 @@ export function verifyAdmin2FAServer(codeAttempt: string): {
 }
 
 /**
- * Dispatches a real 6-digit login OTP to the administrator email
+ * Dispatches a real 6-digit login OTP to the portal administrator email
  */
-export async function sendAdminLoginOtpServer(): Promise<{
+export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'): Promise<{
   success: boolean;
   message: string;
   error?: string;
@@ -421,24 +565,28 @@ export async function sendAdminLoginOtpServer(): Promise<{
   simulated?: boolean;
 }> {
   try {
+    const cfg = getPortalAdminConfig(scope);
     const otp = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
 
     const otpState: AdminOtpState = {
       code: otp,
       expiresAt,
-      email: ADMIN_EMAIL,
+      email: cfg.email,
       attempts: 0,
     };
-    globalForAdminAuth._adminLoginOtp = otpState;
-    writePersistedAdminOtpFile({ loginOtp: otpState });
+    if (globalForAdminAuth._adminLoginOtp) {
+      globalForAdminAuth._adminLoginOtp[scope] = otpState;
+    }
+    writePersistedAdminOtpFile(scope === 'adult' ? { adultLoginOtp: otpState } : { loginOtp: otpState });
 
-    console.log(`[ADMIN SECURITY OTP] Generated login verification code for ${ADMIN_EMAIL}`);
+    console.log(`[ADMIN SECURITY OTP:${scope.toUpperCase()}] Generated login verification code for ${cfg.email}`);
 
     const emailResult = await sendOtpEmail({
-      to: ADMIN_EMAIL,
+      to: cfg.email,
       code: otp,
       type: 'admin_login',
+      portalLabel: scope === 'adult' ? 'GroupLinks 18+ Adult Admin' : 'GroupLinks',
     });
 
     if (!emailResult.success) {
@@ -464,7 +612,7 @@ export async function sendAdminLoginOtpServer(): Promise<{
       success: true,
       provider: emailResult.provider,
       simulated: emailResult.simulated,
-      message: `A 6-digit verification code has been dispatched to ${ADMIN_EMAIL} via ${providerLabel}.`,
+      message: `A 6-digit verification code has been dispatched to ${cfg.email} via ${providerLabel}.`,
     };
   } catch (err: any) {
     console.error('Failed to send admin login OTP:', err);
@@ -477,15 +625,19 @@ export async function sendAdminLoginOtpServer(): Promise<{
 }
 
 /**
- * Requests rate-limited password reset code for administrator
+ * Requests rate-limited password reset code for portal administrator
  */
-export async function requestAdminPasswordResetServer(emailInput: string): Promise<{ success: boolean; message: string; error?: string }> {
+export async function requestAdminPasswordResetServer(
+  emailInput: string,
+  scope: AdminPortalScope = 'main'
+): Promise<{ success: boolean; message: string; error?: string }> {
+  const cfg = getPortalAdminConfig(scope);
   const normalized = (emailInput || '').trim().toLowerCase();
-  const isMatch = normalized === ADMIN_EMAIL || normalized === ADMIN_USERNAME;
+  const isMatch = normalized === cfg.email || normalized === cfg.username;
   if (!isMatch) {
     return {
       success: false,
-      error: `Password reset is restricted to the authorized admin account (${ADMIN_EMAIL}).`,
+      error: `Password reset is restricted to the authorized admin account (${cfg.email}).`,
       message: '',
     };
   }
@@ -497,16 +649,19 @@ export async function requestAdminPasswordResetServer(emailInput: string): Promi
     const resetState: AdminPasswordResetState = {
       code: otp,
       expiresAt,
-      email: ADMIN_EMAIL,
+      email: cfg.email,
       attempts: 0,
     };
-    globalForAdminAuth._adminResetOtp = resetState;
-    writePersistedAdminOtpFile({ resetOtp: resetState });
+    if (globalForAdminAuth._adminResetOtp) {
+      globalForAdminAuth._adminResetOtp[scope] = resetState;
+    }
+    writePersistedAdminOtpFile(scope === 'adult' ? { adultResetOtp: resetState } : { resetOtp: resetState });
 
     const dispatchResult = await sendOtpEmail({
-      to: ADMIN_EMAIL,
+      to: cfg.email,
       code: otp,
       type: 'admin_reset',
+      portalLabel: scope === 'adult' ? 'GroupLinks 18+ Adult Admin' : 'GroupLinks',
     });
 
     if (!dispatchResult.success) {
@@ -519,7 +674,7 @@ export async function requestAdminPasswordResetServer(emailInput: string): Promi
 
     return {
       success: true,
-      message: `Password reset verification code dispatched to ${ADMIN_EMAIL}.`,
+      message: `Password reset verification code dispatched to ${cfg.email}.`,
     };
   } catch (err: any) {
     console.error('Failed to send admin reset OTP:', err);
@@ -532,15 +687,17 @@ export async function requestAdminPasswordResetServer(emailInput: string): Promi
 }
 
 /**
- * Confirms admin password reset with OTP
+ * Confirms admin password reset with OTP for the requested portal
  */
 export function confirmAdminPasswordResetServer(
   emailInput: string,
   otpAttempt: string,
-  newPassword: string
+  newPassword: string,
+  scope: AdminPortalScope = 'main'
 ): { success: boolean; token?: string; error?: string } {
+  const cfg = getPortalAdminConfig(scope);
   const normalized = (emailInput || '').trim().toLowerCase();
-  const isMatch = normalized === ADMIN_EMAIL || normalized === ADMIN_USERNAME;
+  const isMatch = normalized === cfg.email || normalized === cfg.username;
   if (!isMatch) {
     return { success: false, error: 'Email or username does not match administrator account.' };
   }
@@ -550,7 +707,8 @@ export function confirmAdminPasswordResetServer(
   }
 
   const persisted = readPersistedAdminOtpFile();
-  const resetState = globalForAdminAuth._adminResetOtp || persisted.resetOtp || null;
+  const persistedReset = scope === 'adult' ? persisted.adultResetOtp : persisted.resetOtp;
+  const resetState = globalForAdminAuth._adminResetOtp?.[scope] || persistedReset || null;
   if (!resetState || Date.now() > resetState.expiresAt) {
     return { success: false, error: 'Verification code expired or not requested. Please request a new code.' };
   }
@@ -559,10 +717,14 @@ export function confirmAdminPasswordResetServer(
     return { success: false, error: 'Invalid verification code. Please check your email.' };
   }
 
-  globalForAdminAuth._adminCustomPassword = newPassword;
-  globalForAdminAuth._adminResetOtp = null;
-  writePersistedAdminOtpFile({ resetOtp: null });
+  if (globalForAdminAuth._adminCustomPassword) {
+    globalForAdminAuth._adminCustomPassword[scope] = newPassword;
+  }
+  if (globalForAdminAuth._adminResetOtp) {
+    globalForAdminAuth._adminResetOtp[scope] = null;
+  }
+  writePersistedAdminOtpFile(scope === 'adult' ? { adultResetOtp: null } : { resetOtp: null });
 
-  const token = createAdminSessionToken();
+  const token = createAdminSessionToken(scope);
   return { success: true, token };
 }

@@ -7,10 +7,34 @@ import { BLOG_CATEGORIES } from '@/src/lib/blog-seo';
 import { buildPageMetadata, generateBreadcrumbsJsonLd, getSiteUrl } from '@/src/lib/rank';
 import { Breadcrumbs } from '@/src/components/Breadcrumbs';
 import { Footer } from '@/src/components/Footer';
+import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
+  const isAdultSub = await isAdultSubdomainRequest();
+  if (isAdultSub) {
+    const adultCanonical = 'https://adult.grouplinks.app/blog';
+    const meta = buildPageMetadata({
+      title: 'Adult 18+ Community Blog — Guides & Updates | adult.grouplinks.app',
+      description:
+        'Read 18+ community guides, privacy checklists, and updates published exclusively on adult.grouplinks.app.',
+      pathname: '/blog',
+      rawTitle: true,
+      keywords: [
+        'adult group links blog',
+        '18+ community guides',
+        'adult whatsapp group tips',
+        'adult telegram channels guide',
+      ],
+    });
+    return {
+      ...meta,
+      alternates: { ...(meta.alternates || {}), canonical: adultCanonical },
+      openGraph: meta.openGraph ? { ...meta.openGraph, url: adultCanonical } : undefined,
+    };
+  }
+
   return buildPageMetadata({
     title: 'Group Links Blog — Community Guides, Tips & Platform Updates',
     description:
@@ -44,13 +68,17 @@ export default async function BlogIndexPage(props: {
   const selectedCategory = (searchParams?.category || 'all').trim();
   const query = (searchParams?.q || '').trim();
 
-  const allPublished = await getPublishedBlogPosts();
+  const isAdultSub = await isAdultSubdomainRequest();
+  const domainScope = isAdultSub ? 'adult' : 'main';
+
+  const allPublished = await getPublishedBlogPosts({ domainScope });
   const filteredPosts = await getPublishedBlogPosts({
     category: selectedCategory,
     search: query,
+    domainScope,
   });
 
-  const siteUrl = getSiteUrl();
+  const siteUrl = isAdultSub ? 'https://adult.grouplinks.app' : getSiteUrl();
   const breadcrumbs = [{ name: 'Blog', url: '/blog' }];
   const breadcrumbJsonLd = generateBreadcrumbsJsonLd([
     { name: 'Home', url: '/' },
@@ -60,9 +88,10 @@ export default async function BlogIndexPage(props: {
   const blogJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Blog',
-    name: 'Group Links Editorial Blog',
-    description:
-      'Guides, community discovery tips, and safety standards from Group Links.',
+    name: isAdultSub ? 'adult.grouplinks.app 18+ Blog' : 'Group Links Editorial Blog',
+    description: isAdultSub
+      ? 'Age-restricted 18+ guides and community updates published exclusively on adult.grouplinks.app.'
+      : 'Guides, community discovery tips, and safety standards from Group Links.',
     url: `${siteUrl}/blog`,
     blogPost: filteredPosts.slice(0, 20).map((post) => ({
       '@type': 'BlogPosting',
@@ -103,27 +132,44 @@ export default async function BlogIndexPage(props: {
             href="/"
             className="text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            Group<span className="text-indigo-400">Links</span>
+            {isAdultSub ? (
+              <>
+                Adult<span className="text-rose-400">GroupLinks</span>
+              </>
+            ) : (
+              <>
+                Group<span className="text-indigo-400">Links</span>
+              </>
+            )}
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-300">
             <Link href="/" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Explore
+              {isAdultSub ? '18+ Groups' : 'Explore'}
             </Link>
-            <Link href="/categories" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Categories
-            </Link>
-            <Link href="/active24hours" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              24H Trending
-            </Link>
-            <Link href="/blog" className="text-indigo-400 whitespace-nowrap shrink-0">
+            {!isAdultSub && (
+              <>
+                <Link href="/categories" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
+                  Categories
+                </Link>
+                <Link href="/active24hours" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
+                  24H Trending
+                </Link>
+              </>
+            )}
+            <Link
+              href="/blog"
+              className={`${isAdultSub ? 'text-rose-400' : 'text-indigo-400'} whitespace-nowrap shrink-0`}
+            >
               Blog
             </Link>
           </nav>
 
           <Link
             href="/submit-group"
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            className={`px-4 py-2 rounded-xl text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+              isAdultSub ? 'bg-rose-600 hover:bg-rose-500' : 'bg-indigo-600 hover:bg-indigo-500'
+            }`}
           >
             Submit Group
           </Link>
@@ -139,10 +185,14 @@ export default async function BlogIndexPage(props: {
             className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white max-w-3xl"
             style={{ textWrap: 'balance' }}
           >
-            Community Guides, Safety Insights &amp; Directory Updates
+            {isAdultSub
+              ? 'Adult 18+ Community Guides, Privacy & Directory Updates'
+              : 'Community Guides, Safety Insights & Directory Updates'}
           </h1>
           <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
-            Practical playbooks for finding verified WhatsApp groups, growing Telegram channels, moderating Discord servers, and staying safe across public social communities.
+            {isAdultSub
+              ? 'Age-restricted 18+ community guides, safety checklists, and announcements published exclusively on adult.grouplinks.app.'
+              : 'Practical playbooks for finding verified WhatsApp groups, growing Telegram channels, moderating Discord servers, and staying safe across public social communities.'}
           </p>
 
           {/* Filter & Search Bar */}
@@ -200,7 +250,9 @@ export default async function BlogIndexPage(props: {
             <p className="text-sm text-slate-400 max-w-md mx-auto">
               {query || selectedCategory !== 'all'
                 ? 'Try clearing your search filter or browsing all blog categories.'
-                : 'Articles published from the Master Admin Panel will appear here automatically.'}
+                : isAdultSub
+                ? 'Articles published from the adult.grouplinks.app Master Admin Panel will appear here automatically.'
+                : 'Articles published from the grouplinks.app Master Admin Panel will appear here automatically.'}
             </p>
             <div className="pt-2 flex flex-wrap justify-center gap-3">
               {(query || selectedCategory !== 'all') && (

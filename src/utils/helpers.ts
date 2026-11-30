@@ -991,6 +991,40 @@ export function inject24HourTopRankedInThirdPlace(groups: Group[]): Group[] {
   return listCopy;
 }
 
+/**
+ * Injects the 7-Day Top Ranked community into 20th place (index 19) of a discovery feed.
+ * Preserves the 24-Hour Champion in 3rd place (index 2) and never displaces sticky groups above index 19.
+ */
+export function inject7DayTopRankedInTwentiethPlace(groups: Group[]): Group[] {
+  if (!Array.isArray(groups) || groups.length < 20) return groups;
+
+  const listCopy = [...groups];
+  let bestScore = -1;
+  let bestIdx = -1;
+
+  listCopy.forEach((g, idx) => {
+    // Keep the 24-hour champion in 3rd place (index 2) and sticky items untouched
+    if (idx === 2 || g.isDailyTopRanked || isGroupCurrentlySticky(g)) return;
+    const weeklyScore =
+      calculate24HourDailyScore(g) +
+      (g.upvotes || 0) * 1.5 +
+      (g.clicks || 0) * 0.5 +
+      (g.shares || 0) * 2 +
+      (g.ratingCount || 0) * 3;
+    if (weeklyScore > bestScore) {
+      bestScore = weeklyScore;
+      bestIdx = idx;
+    }
+  });
+
+  if (bestIdx === -1 || bestIdx === 19 || bestIdx >= listCopy.length) return listCopy;
+
+  const [weeklyChampion] = listCopy.splice(bestIdx, 1);
+  const insertIdx = Math.min(19, listCopy.length);
+  listCopy.splice(insertIdx, 0, weeklyChampion);
+  return listCopy;
+}
+
 export function generateSlug(title: string): string {
   if (!title || !title.trim()) {
     return `community-${Date.now().toString(36)}`;
@@ -1038,8 +1072,16 @@ export function isAdultGroup(group: {
   rulesSummary?: string;
 }): boolean {
   if (!group) return false;
-  // A group is strictly adult only if explicitly flagged as NSFW or assigned to the Adult / 18+ category
-  return Boolean(group.isNsfw || group.category === 'Adult / 18+');
+  const cat = (group.category || '').trim().toLowerCase();
+  return Boolean(
+    group.isNsfw ||
+    cat === 'adult / 18+' ||
+    cat === 'adult' ||
+    cat === '18+' ||
+    cat === 'nsfw' ||
+    cat === 'adult / nsfw' ||
+    cat === 'adult 18+'
+  );
 }
 
 export function getRankBadgeColor(rank: number): { bg: string; text: string; border: string } {

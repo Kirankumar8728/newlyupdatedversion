@@ -67,7 +67,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   onBoostClick,
 }) => {
   const [leaderboardGroups, setLeaderboardGroups] = useState<Group[]>(initialGroups);
-  const [includeAdult, setIncludeAdult] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('all');
   const [upvotedIds, setUpvotedIds] = useState<string[]>([]);
   const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
@@ -120,10 +119,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Filter adult content out of leaderboard by default
-  const eligibleGroups = includeAdult
-    ? leaderboardGroups
-    : leaderboardGroups.filter(g => !isAdultGroup(g));
+  // Strictly exclude adult 18+ communities from main-domain leaderboard
+  const eligibleGroups = leaderboardGroups.filter(g => !isAdultGroup(g));
 
   // Platform Filter
   const platformFilteredGroups = selectedPlatform === 'all'
@@ -219,17 +216,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             <span className="hidden sm:inline font-mono text-[11px] bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
               Synced: {lastRefreshedAt.toLocaleTimeString()} UTC
             </span>
-            <button
-              onClick={() => setIncludeAdult(!includeAdult)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all border cursor-pointer ${
-                includeAdult 
-                  ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-400/40' 
-                  : 'bg-white/80 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700'
-              }`}
-            >
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
-              <span>{includeAdult ? 'Adult Mode On' : '18+ Filtered'}</span>
-            </button>
           </div>
         </div>
 

@@ -375,6 +375,17 @@ export const Active24HoursLeaderboardView: React.FC<Active24HoursLeaderboardView
               <p className="text-sm sm:text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
                 Rankings are calculated in real time using <strong>24h active member joins</strong>, <strong>verified upvotes</strong> (1 vote per person), and <strong>community shares</strong>. The crowned #1 group gets featured in <strong>3rd place on the Home discovery feed</strong>!
               </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <Link
+                  href="/active7days"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/25 transition-all"
+                >
+                  <Trophy className="w-4 h-4" />
+                  <span>View 7-Day Ranking (#20 Home Spotlight)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             </div>
 
             {/* Live UTC Cycle Countdown Card */}

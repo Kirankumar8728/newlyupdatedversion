@@ -163,8 +163,8 @@ export function buildExploreHubMetadata(
   const categoryName = categoryDef.name;
   const canonicalExploreSlug = `${platform}-${categoryDef.slug}`;
   const seoSettings = getSeoSettings();
-  const minThreshold = seoSettings.exploreMinIndexCount ?? 5;
-  const isIndexed = activeCount >= minThreshold;
+  // Rank ALL active groups & hubs — never suppress valid hubs for low count / thin thresholds
+  const isIndexed = activeCount > 0;
   const resolved = SEOManager.resolveExplore(platform, categoryName, activeCount, seoSettings);
 
   return {
@@ -172,9 +172,7 @@ export function buildExploreHubMetadata(
     description: resolved.description,
     pathname: `/explore/${canonicalExploreSlug}`,
     noIndex: !isIndexed,
-    canonicalUrl: isIndexed
-      ? `${getSiteUrl().replace(/\/+$/, '')}/explore/${canonicalExploreSlug}`
-      : `${getSiteUrl().replace(/\/+$/, '')}/categories/${categoryDef.slug}`,
+    canonicalUrl: `${getSiteUrl().replace(/\/+$/, '')}/explore/${canonicalExploreSlug}`,
     keywords: [
       `${categoryName} ${platformName} links`,
       `${platformName} ${categoryName} groups`,

@@ -12,19 +12,63 @@ import {
   getGroupUrlPath,
 } from '@/src/utils/helpers';
 
-export const revalidate = 3600; // Edge cached for 1 hour
+export const dynamic = 'force-dynamic';
 
 /**
  * Native Next.js App Router dynamic XML sitemap (/sitemap.xml).
- * Dynamically aggregates all active groups, platform hubs, categories,
- * countries, languages, and programmatic landing pages to maximize
- * Google search engine indexing & organic search visibility.
+ * Strictly isolated per domain:
+ * - adult.grouplinks.app serves ONLY adult 18+ groups & adult-domain blog posts.
+ * - grouplinks.app serves ONLY non-adult groups & main-domain blog posts.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = getSiteUrl().replace(/\/+$/, '');
+  const { isAdultSubdomainRequest } = await import('@/src/lib/subdomain');
+  const isAdultSub = await isAdultSubdomainRequest();
+  const baseUrl = isAdultSub
+    ? 'https://adult.grouplinks.app'
+    : getSiteUrl().replace(/\/+$/, '');
   const now = new Date();
 
-  // 1. Static Gateways & Platform Hubs
+  if (isAdultSub) {
+    const entries: MetadataRoute.Sitemap = [
+      { url: `${baseUrl}`, lastModified: now, changeFrequency: 'daily', priority: 1.0 },
+      { url: `${baseUrl}/active24hours`, lastModified: now, changeFrequency: 'hourly', priority: 0.9 },
+      { url: `${baseUrl}/active7days`, lastModified: now, changeFrequency: 'daily', priority: 0.9 },
+      { url: `${baseUrl}/blog`, lastModified: now, changeFrequency: 'daily', priority: 0.85 },
+    ];
+    try {
+      const adultGroups = await getActiveGroupsForSitemapChunk(0, 20000);
+      for (const group of adultGroups) {
+        const canonicalPath = getGroupUrlPath(group as any);
+        const lastModDate = group.updatedAt || group.publishedAt || group.createdAt;
+        const parsedDate = lastModDate ? new Date(lastModDate) : now;
+        entries.push({
+          url: `${baseUrl}${canonicalPath}`,
+          lastModified: isNaN(parsedDate.getTime()) ? now : parsedDate,
+          changeFrequency: group.featured || group.isSticky ? 'daily' : 'weekly',
+          priority: group.featured || group.isSticky ? 0.9 : 0.75,
+        });
+      }
+    } catch (err) {
+      console.warn('[Sitemap Notice] Adult group lookup fallback:', err);
+    }
+    try {
+      const adultPosts = await getPublishedBlogPosts({ limit: 5000, domainScope: 'adult' });
+      for (const post of adultPosts) {
+        const parsedDate = post.updatedAt ? new Date(post.updatedAt) : now;
+        entries.push({
+          url: `${baseUrl}/blog/${post.slug}`,
+          lastModified: isNaN(parsedDate.getTime()) ? now : parsedDate,
+          changeFrequency: 'weekly',
+          priority: 0.8,
+        });
+      }
+    } catch (err) {
+      console.warn('[Sitemap Notice] Adult blog lookup fallback:', err);
+    }
+    return entries;
+  }
+
+  // 1. Static Gateways & Platform Hubs (Main Domain Only)
   const staticGateways: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}`,
@@ -90,6 +134,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: `${baseUrl}/active24hours`,
       lastModified: now,
       changeFrequency: 'hourly',
+      priority: 0.90,
+    },
+    {
+      url: `${baseUrl}/active7days`,
+      lastModified: now,
+      changeFrequency: 'daily',
       priority: 0.90,
     },
     {
@@ -229,10 +279,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.warn('[Sitemap Notice] Dynamic group lookup fallback:', err);
   }
 
-  // 6. Dynamic Published Blog Posts (/blog/[slug])
+  // 6. Dynamic Published Blog Posts (/blog/[slug]) — main domain only
   let blogEntries: MetadataRoute.Sitemap = [];
   try {
-    const publishedPosts = await getPublishedBlogPosts({ limit: 5000 });
+    const publishedPosts = await getPublishedBlogPosts({
+      limit: 5000,
+      domainScope: 'main',
+    });
     blogEntries = publishedPosts.map((post) => {
       const parsedDate = post.updatedAt ? new Date(post.updatedAt) : now;
       return {

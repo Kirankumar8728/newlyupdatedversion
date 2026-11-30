@@ -1,11 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requestAdminPasswordResetServer, confirmAdminPasswordResetServer, getAdminCookieOptions } from '@/src/lib/admin-auth';
+import {
+  requestAdminPasswordResetServer,
+  confirmAdminPasswordResetServer,
+  getAdminCookieOptions,
+  getAdminPortalScope,
+  getAdminCookieName,
+} from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
+};
+
 export async function POST(req: NextRequest) {
-  // Rate limit: 4 requests per 15 minutes per IP
+  const portal = getAdminPortalScope(req);
+
+  // Rate limit: 4 requests per 15 minutes per IP per portal
   const rateLimit = checkRateLimit(req, {
-    keyPrefix: 'admin_reset_password',
+    keyPrefix: `admin_reset_password_${portal}`,
     limit: 4,
     windowMs: 15 * 60 * 1000,
   });
@@ -15,52 +30,59 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
-    const { action, email, otp, newPassword } = body;
+    const body = await req.json().catch(() => ({}));
+    const { action, email, otp, newPassword } = body || {};
 
     // Action 1: Request reset OTP
     if (action === 'request' || (!otp && !newPassword)) {
       if (!email) {
-        return NextResponse.json({ success: false, error: 'Email address is required.' }, { status: 400 });
+        return NextResponse.json({ success: false, portal, error: 'Email address is required.' }, { status: 400, headers: NO_CACHE_HEADERS });
       }
 
-      const result = await requestAdminPasswordResetServer(email);
+      const result = await requestAdminPasswordResetServer(email, portal);
       if (!result.success) {
-        return NextResponse.json({ success: false, error: result.error }, { status: 400 });
+        return NextResponse.json({ success: false, portal, error: result.error }, { status: 400, headers: NO_CACHE_HEADERS });
       }
 
-      return NextResponse.json({ success: true, message: result.message });
+      return NextResponse.json({ success: true, portal, message: result.message }, { headers: NO_CACHE_HEADERS });
     }
 
     // Action 2: Confirm reset with OTP and set new password
     if (action === 'confirm' || (otp && newPassword)) {
       if (!email || !otp || !newPassword) {
         return NextResponse.json(
-          { success: false, error: 'Email, verification code, and new password are required.' },
-          { status: 400 }
+          { success: false, portal, error: 'Email, verification code, and new password are required.' },
+          { status: 400, headers: NO_CACHE_HEADERS }
         );
       }
 
-      const result = confirmAdminPasswordResetServer(email, otp, newPassword);
+      const result = confirmAdminPasswordResetServer(email, otp, newPassword, portal);
       if (!result.success || !result.token) {
-        return NextResponse.json({ success: false, error: result.error || 'Password reset failed.' }, { status: 400 });
+        return NextResponse.json({ success: false, portal, error: result.error || 'Password reset failed.' }, { status: 400, headers: NO_CACHE_HEADERS });
       }
 
-      const response = NextResponse.json({
-        success: true,
-        token: result.token,
-        message: 'Password reset successfully. Admin session activated.',
-      });
+      const response = NextResponse.json(
+        {
+          success: true,
+          portal,
+          token: result.token,
+          message: 'Password reset successfully. Admin session activated.',
+        },
+        { headers: NO_CACHE_HEADERS }
+      );
 
       const cookieOpts = getAdminCookieOptions(req);
-      response.cookies.set('gl_admin_session', result.token, cookieOpts);
-      response.cookies.set('nexus_admin_session', result.token, cookieOpts);
+      const cookieName = getAdminCookieName(portal);
+      response.cookies.set(cookieName, result.token, cookieOpts);
+      if (portal === 'main') {
+        response.cookies.set('nexus_admin_session', result.token, cookieOpts);
+      }
 
       return response;
     }
 
-    return NextResponse.json({ success: false, error: 'Invalid action specified.' }, { status: 400 });
+    return NextResponse.json({ success: false, portal, error: 'Invalid action specified.' }, { status: 400, headers: NO_CACHE_HEADERS });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message || 'Reset password failed.' }, { status: 500 });
+    return NextResponse.json({ success: false, portal, error: error?.message || 'Reset password failed.' }, { status: 500, headers: NO_CACHE_HEADERS });
   }
 }

@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.NODE_ENV === 'development' ? '.next-dev' : '.next',
   reactStrictMode: true,
   compress: false,
   poweredByHeader: false,
@@ -10,9 +11,23 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  serverExternalPackages: ['mysql2', 'web-push'],
+  serverExternalPackages: [
+    'mysql2',
+    'web-push',
+    'sharp',
+    'ioredis',
+    'nodemailer',
+    'resend',
+    'adm-zip',
+    'octokit',
+    'node-html-parser',
+    '@google/genai',
+    '@aws-sdk/client-s3',
+    '@aws-sdk/s3-request-presigner',
+  ],
   experimental: {
     webpackMemoryOptimizations: true,
+    optimizePackageImports: ['lucide-react', 'motion'],
     cpus: 1,
   },
   allowedDevOrigins: [
@@ -252,6 +267,13 @@ const nextConfig = {
     ];
   },
   webpack: (config, { isServer, dev }) => {
+    if (dev) {
+      config.devtool = false;
+      config.cache = {
+        type: 'memory',
+        maxGenerations: 1,
+      };
+    }
     if (!isServer) {
       config.resolve.fallback = {
         ...config.resolve.fallback,

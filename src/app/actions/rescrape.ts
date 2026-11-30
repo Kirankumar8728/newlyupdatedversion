@@ -1,12 +1,50 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { getGroupBySlug, updateGroup, clearGroupsDalCache } from '@/src/lib/groups-dal';
 import { scrapeGroupMetadataDirect } from '@/src/lib/metadata-scraper';
 import { clearGroupsFromRam } from '@/src/lib/groups-store';
-import { verifyAdminSessionToken, logAdminAction, ADMIN_EMAIL } from '@/src/lib/admin-auth';
-import { categoryToSlug } from '@/src/utils/helpers';
+import {
+  verifyAdminSessionToken,
+  logAdminAction,
+  getAdminCookieName,
+  getPortalAdminConfig,
+  AdminPortalScope,
+} from '@/src/lib/admin-auth';
+import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
+import { categoryToSlug, isAdultGroup } from '@/src/utils/helpers';
 import { uploadImageToR2 } from '@/src/lib/r2-storage';
+
+async function resolvePortalAdminAuth(adminToken?: string): Promise<{
+  isAuth: boolean;
+  portal: AdminPortalScope;
+  adminEmail: string;
+}> {
+  const isAdultSub = await isAdultSubdomainRequest();
+  const portal: AdminPortalScope = isAdultSub ? 'adult' : 'main';
+  const cfg = getPortalAdminConfig(portal);
+
+  if (adminToken && verifyAdminSessionToken(adminToken, portal)) {
+    return { isAuth: true, portal, adminEmail: cfg.email };
+  }
+
+  try {
+    const cookieStore = await cookies();
+    const primaryCookie = cookieStore.get(getAdminCookieName(portal))?.value;
+    if (primaryCookie && verifyAdminSessionToken(primaryCookie, portal)) {
+      return { isAuth: true, portal, adminEmail: cfg.email };
+    }
+    if (portal === 'main') {
+      const legacyCookie = cookieStore.get('nexus_admin_session')?.value;
+      if (legacyCookie && verifyAdminSessionToken(legacyCookie, 'main')) {
+        return { isAuth: true, portal, adminEmail: cfg.email };
+      }
+    }
+  } catch {}
+
+  return { isAuth: false, portal, adminEmail: cfg.email };
+}
 
 export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminToken?: string) {
   try {
@@ -14,14 +52,7 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
       return { success: false, error: 'Group ID or slug is required.' };
     }
 
-    let isAuth = false;
-    if (adminToken && (verifyAdminSessionToken(adminToken) || adminToken === 'kiran8728')) {
-      isAuth = true;
-    }
-
-    if (!isAuth && process.env.NODE_ENV === 'development') {
-      isAuth = true;
-    }
+    const { isAuth, portal, adminEmail } = await resolvePortalAdminAuth(adminToken);
 
     if (!isAuth) {
       return { success: false, error: 'Unauthorized: Administrator session required.' };
@@ -32,19 +63,14 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
       return { success: false, error: `Group "${groupIdOrSlug}" not found.` };
     }
 
-    // 24-hour update cool-down rule (unless forced by admin)
-    const isAdminForce = adminToken && (verifyAdminSessionToken(adminToken) || adminToken === 'kiran8728');
-    if (existingGroup.updatedAt && !isAdminForce) {
-      const lastUpdate = new Date(existingGroup.updatedAt).getTime();
-      const now = Date.now();
-      const hoursSinceUpdate = (now - lastUpdate) / (1000 * 60 * 60);
-      if (hoursSinceUpdate < 24) {
-        const remainingHours = Math.ceil(24 - hoursSinceUpdate);
-        return {
-          success: false,
-          error: `Group was recently updated. You can re-scrape or update this group again in ${remainingHours} hours (24-hour cool-down rule).`,
-        };
-      }
+    if ((portal === 'adult') !== isAdultGroup(existingGroup)) {
+      return {
+        success: false,
+        error:
+          portal === 'adult'
+            ? 'This group belongs to the main grouplinks.app portal.'
+            : 'Adult 18+ groups can only be managed from the adult.grouplinks.app admin portal.',
+      };
     }
 
     const scraped = await scrapeGroupMetadataDirect(existingGroup.url || '');
@@ -62,10 +88,10 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
 
     if (scraped.imageUrl) {
       const cleanImg = scraped.imageUrl.trim().replace(/&amp;/g, '&');
-      const isAdultGroup = Boolean(existingGroup.isNsfw || existingGroup.category === 'Adult / 18+' || scraped.suggestedCategory === 'Adult / 18+');
+      const isAdultTarget = Boolean(isAdultGroup(existingGroup) || scraped.suggestedCategory === 'Adult / 18+');
       
       let finalImg = cleanImg;
-      if (!isAdultGroup) {
+      if (!isAdultTarget) {
         try {
           const r2Res = await uploadImageToR2(cleanImg, scraped.title || existingGroup.title || 'group-icon');
           if (r2Res.success && r2Res.r2Url) {
@@ -101,7 +127,14 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
       }
     }
 
-    if (scraped.suggestedCategory && scraped.suggestedCategory !== existingGroup.category) {
+    if (portal === 'adult') {
+      updates.category = 'Adult / 18+';
+      updates.isNsfw = true;
+    } else if (
+      scraped.suggestedCategory &&
+      scraped.suggestedCategory !== existingGroup.category &&
+      !isAdultGroup({ category: scraped.suggestedCategory })
+    ) {
       updates.category = scraped.suggestedCategory;
     }
     if (scraped.suggestedLanguage && scraped.suggestedLanguage !== existingGroup.language) {
@@ -145,11 +178,11 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
 
     try {
       await logAdminAction(
-        ADMIN_EMAIL,
+        adminEmail,
         'server_action_rescrape_group',
         'group',
         existingGroup.id,
-        { groupId: existingGroup.id, title: updates.title, isExpired: updates.isExpired }
+        { groupId: existingGroup.id, title: updates.title, isExpired: updates.isExpired, portal }
       );
     } catch {
       // ignore
@@ -176,13 +209,7 @@ export async function unlinkGroupImageAction(groupIdOrSlug: string, adminToken?:
       return { success: false, error: 'Group ID or slug is required.' };
     }
 
-    let isAuth = false;
-    if (adminToken && (verifyAdminSessionToken(adminToken) || adminToken === 'kiran8728')) {
-      isAuth = true;
-    }
-    if (!isAuth && process.env.NODE_ENV === 'development') {
-      isAuth = true;
-    }
+    const { isAuth, portal, adminEmail } = await resolvePortalAdminAuth(adminToken);
     if (!isAuth) {
       return { success: false, error: 'Unauthorized: Administrator session required.' };
     }
@@ -190,6 +217,16 @@ export async function unlinkGroupImageAction(groupIdOrSlug: string, adminToken?:
     const existingGroup = await getGroupBySlug(groupIdOrSlug);
     if (!existingGroup) {
       return { success: false, error: `Group "${groupIdOrSlug}" not found.` };
+    }
+
+    if ((portal === 'adult') !== isAdultGroup(existingGroup)) {
+      return {
+        success: false,
+        error:
+          portal === 'adult'
+            ? 'This group belongs to the main grouplinks.app portal.'
+            : 'Adult 18+ groups can only be managed from the adult.grouplinks.app admin portal.',
+      };
     }
 
     const updates = {
@@ -223,11 +260,11 @@ export async function unlinkGroupImageAction(groupIdOrSlug: string, adminToken?:
 
     try {
       await logAdminAction(
-        ADMIN_EMAIL,
+        adminEmail,
         'server_action_unlink_group_image',
         'group',
         existingGroup.id,
-        { groupId: existingGroup.id, title: existingGroup.title }
+        { groupId: existingGroup.id, title: existingGroup.title, portal }
       );
     } catch {}
 
@@ -251,13 +288,7 @@ export async function toggleGroupLockAction(groupIdOrSlug: string, isLocked?: bo
       return { success: false, error: 'Group ID or slug is required.' };
     }
 
-    let isAuth = false;
-    if (adminToken && (verifyAdminSessionToken(adminToken) || adminToken === 'kiran8728')) {
-      isAuth = true;
-    }
-    if (!isAuth && process.env.NODE_ENV === 'development') {
-      isAuth = true;
-    }
+    const { isAuth, portal, adminEmail } = await resolvePortalAdminAuth(adminToken);
     if (!isAuth) {
       return { success: false, error: 'Unauthorized: Administrator session required.' };
     }
@@ -265,6 +296,16 @@ export async function toggleGroupLockAction(groupIdOrSlug: string, isLocked?: bo
     const existingGroup = await getGroupBySlug(groupIdOrSlug);
     if (!existingGroup) {
       return { success: false, error: `Group "${groupIdOrSlug}" not found.` };
+    }
+
+    if ((portal === 'adult') !== isAdultGroup(existingGroup)) {
+      return {
+        success: false,
+        error:
+          portal === 'adult'
+            ? 'This group belongs to the main grouplinks.app portal.'
+            : 'Adult 18+ groups can only be managed from the adult.grouplinks.app admin portal.',
+      };
     }
 
     const targetLock = typeof isLocked === 'boolean' ? isLocked : !Boolean(existingGroup.isUpdateLocked);
@@ -288,11 +329,11 @@ export async function toggleGroupLockAction(groupIdOrSlug: string, isLocked?: bo
 
     try {
       await logAdminAction(
-        ADMIN_EMAIL,
+        adminEmail,
         'server_action_toggle_group_lock',
         'group',
         existingGroup.id,
-        { groupId: existingGroup.id, isUpdateLocked: targetLock }
+        { groupId: existingGroup.id, isUpdateLocked: targetLock, portal }
       );
     } catch {}
 
@@ -317,13 +358,7 @@ export async function changeGroupImageAction(groupIdOrSlug: string, newImageUrl:
       return { success: false, error: 'Group ID and new image URL are required.' };
     }
 
-    let isAuth = false;
-    if (adminToken && (verifyAdminSessionToken(adminToken) || adminToken === 'kiran8728')) {
-      isAuth = true;
-    }
-    if (!isAuth && process.env.NODE_ENV === 'development') {
-      isAuth = true;
-    }
+    const { isAuth, portal, adminEmail } = await resolvePortalAdminAuth(adminToken);
     if (!isAuth) {
       return { success: false, error: 'Unauthorized: Administrator session required.' };
     }
@@ -333,9 +368,19 @@ export async function changeGroupImageAction(groupIdOrSlug: string, newImageUrl:
       return { success: false, error: `Group "${groupIdOrSlug}" not found.` };
     }
 
+    if ((portal === 'adult') !== isAdultGroup(existingGroup)) {
+      return {
+        success: false,
+        error:
+          portal === 'adult'
+            ? 'This group belongs to the main grouplinks.app portal.'
+            : 'Adult 18+ groups can only be managed from the adult.grouplinks.app admin portal.',
+      };
+    }
+
     let finalImg = newImageUrl.trim();
-    const isAdultGroup = Boolean(existingGroup.isNsfw || existingGroup.category === 'Adult / 18+');
-    if (!isAdultGroup) {
+    const isAdultTarget = isAdultGroup(existingGroup);
+    if (!isAdultTarget) {
       try {
         const r2Res = await uploadImageToR2(finalImg, existingGroup.title || 'group-icon');
         if (r2Res.success && r2Res.r2Url) {
@@ -367,11 +412,11 @@ export async function changeGroupImageAction(groupIdOrSlug: string, newImageUrl:
 
     try {
       await logAdminAction(
-        ADMIN_EMAIL,
+        adminEmail,
         'server_action_change_group_image',
         'group',
         existingGroup.id,
-        { groupId: existingGroup.id, imageUrl: finalImg }
+        { groupId: existingGroup.id, imageUrl: finalImg, portal }
       );
     } catch {}
 

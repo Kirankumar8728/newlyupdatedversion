@@ -57,7 +57,7 @@ export default async function HomePage() {
           initialStats={stats}
           pageHeading="Discover Active WhatsApp, Telegram, Discord & Instagram Groups"
           pageDescription="Browse verified group invite links, explore niche topics, and connect with global communities across WhatsApp, Telegram Channels, Discord, Reddit, Signal, Facebook, Instagram Groups, and Snapchat."
-          hideAdultContent={isAdultContentHidden()}
+          hideAdultContent={true}
         />
       </Suspense>
     </>

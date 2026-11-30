@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { getPool, queryRows, executeDml } from '@/src/lib/db';
-import { BlogPost, BlogPostInput, BlogPostStatus } from '@/src/types/blog';
+import { BlogDomainScope, BlogPost, BlogPostInput, BlogPostStatus } from '@/src/types/blog';
 import {
   analyzeBlogSeo,
   extractFirstParagraphText,
@@ -10,6 +10,11 @@ import {
   sanitizeBlogHtml,
 } from '@/src/lib/blog-seo';
 import { getStarterBlogPostInputs } from '@/src/lib/blog-seed';
+import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
+
+function normalizeDomainScope(scope?: string | null): BlogDomainScope {
+  return scope === 'adult' ? 'adult' : 'main';
+}
 
 const DATA_DIR = path.join(process.cwd(), '.data');
 const BLOG_JSON_PATH = path.join(DATA_DIR, 'blog-posts.json');
@@ -38,6 +43,7 @@ async function ensureBlogTable(): Promise<boolean> {
         seo_title VARCHAR(300),
         seo_description TEXT,
         status VARCHAR(32) DEFAULT 'draft',
+        domain_scope VARCHAR(16) NOT NULL DEFAULT 'main',
         word_count INT DEFAULT 0,
         reading_time_minutes INT DEFAULT 1,
         seo_score INT DEFAULT 0,
@@ -45,9 +51,17 @@ async function ensureBlogTable(): Promise<boolean> {
         created_at VARCHAR(64) NOT NULL,
         updated_at VARCHAR(64) NOT NULL,
         INDEX idx_blog_status_published (status, published_at),
-        INDEX idx_blog_category (category)
+        INDEX idx_blog_category (category),
+        INDEX idx_blog_domain_scope (domain_scope)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+    try {
+      await pool.execute(
+        "ALTER TABLE blog_posts ADD COLUMN domain_scope VARCHAR(16) NOT NULL DEFAULT 'main'"
+      );
+    } catch {
+      // Column already exists
+    }
     tableInitialized = true;
     return true;
   } catch (err) {
@@ -111,6 +125,7 @@ function mapRowToBlogPost(row: any): BlogPost {
     seoTitle: String(row.seo_title ?? row.seoTitle ?? ''),
     seoDescription: String(row.seo_description ?? row.seoDescription ?? ''),
     status: (row.status as BlogPostStatus) || 'draft',
+    domainScope: normalizeDomainScope(row.domain_scope ?? row.domainScope),
     wordCount: Number(row.word_count ?? row.wordCount ?? 0),
     readingTimeMinutes: Number(row.reading_time_minutes ?? row.readingTimeMinutes ?? 1),
     seoScore: Number(row.seo_score ?? row.seoScore ?? 0),
@@ -163,6 +178,7 @@ export async function listBlogPosts(options?: {
   search?: string;
   category?: string;
   limit?: number;
+  domainScope?: BlogDomainScope | 'all';
 }): Promise<BlogPost[]> {
   await ensureStarterPostsPresent();
   const useMysql = await ensureBlogTable();
@@ -172,7 +188,19 @@ export async function listBlogPosts(options?: {
     const rows = await queryRows<any>('SELECT * FROM blog_posts ORDER BY COALESCE(published_at, updated_at, created_at) DESC');
     posts = rows.map(mapRowToBlogPost);
   } else {
-    posts = sortPostsDescending(readBlogJson());
+    posts = sortPostsDescending(readBlogJson().map(mapRowToBlogPost));
+  }
+
+  let effectiveScope: BlogDomainScope | 'all';
+  if (options?.domainScope) {
+    effectiveScope = options.domainScope;
+  } else {
+    const isAdultSub = await isAdultSubdomainRequest();
+    effectiveScope = isAdultSub ? 'adult' : 'main';
+  }
+
+  if (effectiveScope !== 'all') {
+    posts = posts.filter((p) => normalizeDomainScope(p.domainScope) === effectiveScope);
   }
 
   if (options?.status && options.status !== 'all') {
@@ -208,36 +236,51 @@ export async function getPublishedBlogPosts(options?: {
   category?: string;
   search?: string;
   limit?: number;
+  domainScope?: BlogDomainScope;
 }): Promise<BlogPost[]> {
   return listBlogPosts({
     status: 'published',
     category: options?.category,
     search: options?.search,
     limit: options?.limit,
+    domainScope: options?.domainScope,
   });
 }
 
 export async function getBlogPostBySlug(
   slug: string,
-  includeUnpublished: boolean = false
+  includeUnpublished: boolean = false,
+  domainScope?: BlogDomainScope | 'all'
 ): Promise<BlogPost | null> {
   await ensureStarterPostsPresent();
   const cleanSlug = normalizeBlogSlug(slug);
   if (!cleanSlug) return null;
 
-  const useMysql = await ensureBlogTable();
-  if (useMysql) {
-    const rows = await queryRows<any>('SELECT * FROM blog_posts WHERE slug = ? LIMIT 1', [cleanSlug]);
-    if (rows.length === 0) return null;
-    const post = mapRowToBlogPost(rows[0]);
-    if (!includeUnpublished && post.status !== 'published') return null;
-    return post;
+  let targetScope: BlogDomainScope | 'all';
+  if (domainScope) {
+    targetScope = domainScope;
+  } else if (includeUnpublished) {
+    targetScope = 'all';
+  } else {
+    const isAdultSub = await isAdultSubdomainRequest();
+    targetScope = isAdultSub ? 'adult' : 'main';
   }
 
-  const posts = readBlogJson();
-  const found = posts.find((p) => p.slug === cleanSlug);
+  const useMysql = await ensureBlogTable();
+  let found: BlogPost | null = null;
+  if (useMysql) {
+    const rows = await queryRows<any>('SELECT * FROM blog_posts WHERE slug = ? LIMIT 1', [cleanSlug]);
+    if (rows.length > 0) found = mapRowToBlogPost(rows[0]);
+  } else {
+    const posts = readBlogJson().map(mapRowToBlogPost);
+    found = posts.find((p) => p.slug === cleanSlug) || null;
+  }
+
   if (!found) return null;
   if (!includeUnpublished && found.status !== 'published') return null;
+  if (targetScope !== 'all' && normalizeDomainScope(found.domainScope) !== targetScope) {
+    return null;
+  }
   return found;
 }
 
@@ -251,7 +294,7 @@ export async function getBlogPostById(id: string): Promise<BlogPost | null> {
     return rows.length > 0 ? mapRowToBlogPost(rows[0]) : null;
   }
 
-  const posts = readBlogJson();
+  const posts = readBlogJson().map(mapRowToBlogPost);
   return posts.find((p) => p.id === cleanId) || null;
 }
 
@@ -325,6 +368,7 @@ export async function createBlogPost(input: BlogPostInput): Promise<BlogPost> {
     seoTitle,
     seoDescription,
     status,
+    domainScope: normalizeDomainScope(input.domainScope),
     wordCount: analysis.wordCount,
     readingTimeMinutes: analysis.readingTimeMinutes,
     seoScore: analysis.score,
@@ -339,8 +383,8 @@ export async function createBlogPost(input: BlogPostInput): Promise<BlogPost> {
       `INSERT INTO blog_posts (
         id, title, slug, excerpt, content, cover_image, cover_image_alt,
         category, tags_json, author_name, focus_keyword, seo_title, seo_description,
-        status, word_count, reading_time_minutes, seo_score, published_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        status, domain_scope, word_count, reading_time_minutes, seo_score, published_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         post.id,
         post.title,
@@ -356,6 +400,7 @@ export async function createBlogPost(input: BlogPostInput): Promise<BlogPost> {
         post.seoTitle,
         post.seoDescription,
         post.status,
+        post.domainScope || 'main',
         post.wordCount,
         post.readingTimeMinutes,
         post.seoScore,
@@ -452,6 +497,10 @@ export async function updateBlogPost(id: string, updates: Partial<BlogPostInput>
     seoTitle: nextSeoTitle,
     seoDescription: nextSeoDescription,
     status: nextStatus,
+    domainScope:
+      updates.domainScope !== undefined
+        ? normalizeDomainScope(updates.domainScope)
+        : normalizeDomainScope(existing.domainScope),
     wordCount: analysis.wordCount,
     readingTimeMinutes: analysis.readingTimeMinutes,
     seoScore: analysis.score,
@@ -465,7 +514,7 @@ export async function updateBlogPost(id: string, updates: Partial<BlogPostInput>
       `UPDATE blog_posts SET
         title = ?, slug = ?, excerpt = ?, content = ?, cover_image = ?, cover_image_alt = ?,
         category = ?, tags_json = ?, author_name = ?, focus_keyword = ?, seo_title = ?, seo_description = ?,
-        status = ?, word_count = ?, reading_time_minutes = ?, seo_score = ?, published_at = ?, updated_at = ?
+        status = ?, domain_scope = ?, word_count = ?, reading_time_minutes = ?, seo_score = ?, published_at = ?, updated_at = ?
       WHERE id = ?`,
       [
         updated.title,
@@ -481,6 +530,7 @@ export async function updateBlogPost(id: string, updates: Partial<BlogPostInput>
         updated.seoTitle,
         updated.seoDescription,
         updated.status,
+        updated.domainScope || 'main',
         updated.wordCount,
         updated.readingTimeMinutes,
         updated.seoScore,
@@ -545,12 +595,27 @@ export async function upsertBlogPostsBatch(
     const candidateSlug = normalizeBlogSlug(rawItem.slug || cleanTitle) || `post-${Date.now().toString(36)}`;
 
     try {
+      const targetScope = normalizeDomainScope(rawItem.domainScope);
       let existing: BlogPost | null = null;
       if (rawItem.id) {
-        existing = await getBlogPostById(rawItem.id);
+        const byId = await getBlogPostById(rawItem.id);
+        if (byId && normalizeDomainScope(byId.domainScope) === targetScope) {
+          existing = byId;
+        }
       }
       if (!existing) {
-        existing = await getBlogPostBySlug(candidateSlug, true);
+        const bySlug = await getBlogPostBySlug(candidateSlug, true, 'all');
+        if (bySlug) {
+          if (normalizeDomainScope(bySlug.domainScope) === targetScope) {
+            existing = bySlug;
+          } else {
+            result.errors.push({
+              title: cleanTitle,
+              error: `Slug "/blog/${candidateSlug}" already belongs to the other domain (${bySlug.domainScope || 'main'}). Use a unique slug.`,
+            });
+            continue;
+          }
+        }
       }
 
       if (existing) {
@@ -562,6 +627,7 @@ export async function upsertBlogPostsBatch(
         const updated = await updateBlogPost(existing.id, {
           ...rawItem,
           slug: candidateSlug,
+          domainScope: targetScope,
         });
         if (updated) {
           result.updated += 1;

@@ -42,10 +42,12 @@ export function middleware(req: NextRequest) {
     requestHeaders.set('x-adult-subdomain', 'true');
   }
 
-  // 1. Subdomain Isolation Logic
+  const isApiRoute = pathname.startsWith('/api/');
+
+  // 1. Subdomain Isolation Logic (never rewrite API routes to HTML pages)
   if (isAdultSubdomain) {
     // Root `/` on adult.grouplinks.app serves adult group listings directly
-    if (pathname === '/') {
+    if (!isApiRoute && pathname === '/') {
       const url = req.nextUrl.clone();
       url.pathname = '/adult-groups';
       const rewriteRes = NextResponse.rewrite(url, {
@@ -58,13 +60,14 @@ export function middleware(req: NextRequest) {
       rewriteRes.headers.set('X-Adult-Subdomain', 'true');
       return rewriteRes;
     }
-  } else {
+  } else if (!isApiRoute) {
     // Main domain (grouplinks.app): redirect direct adult visits to adult.grouplinks.app
     const isAdultPath = ADULT_PATHS.some(p => pathname.startsWith(p));
     if (isAdultPath) {
       const targetHost = 'adult.grouplinks.app';
-      if (!hostHeader.includes('localhost') && !hostHeader.endsWith('.run.app')) {
-        return NextResponse.redirect(`https://${targetHost}${pathname}${search}`, 301);
+      if (!hostHeader.includes('localhost') && !hostHeader.includes('127.0.0.1') && !hostHeader.endsWith('.run.app')) {
+        const destPath = pathname === '/adult-groups' ? '/' : pathname;
+        return NextResponse.redirect(`https://${targetHost}${destPath}${search}`, 301);
       }
     }
   }
@@ -95,7 +98,14 @@ export function middleware(req: NextRequest) {
           const isTrustedAppDomain = (h: string) =>
             h === 'grouplinks.app' || h.endsWith('.grouplinks.app');
           const isInternalProxyHost = (h: string) =>
-            h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h.endsWith('.hostingersite.com');
+            h === 'localhost' ||
+            h === '127.0.0.1' ||
+            h === '0.0.0.0' ||
+            h === '::1' ||
+            h.startsWith('10.') ||
+            h.startsWith('192.168.') ||
+            /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(h) ||
+            h.endsWith('.hostingersite.com');
 
           const isLocalhost = sourceHost.includes('localhost') && hostHeader.includes('localhost');
           const isRunApp = sourceHost.endsWith('.run.app') && hostHeader.endsWith('.run.app');

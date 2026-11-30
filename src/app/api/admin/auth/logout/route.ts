@@ -1,26 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminPortalScope, getAdminCookieName, getAdminCookieOptions } from '@/src/lib/admin-auth';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function POST(req: NextRequest) {
-  const response = NextResponse.json({
-    success: true,
-    message: 'Admin session terminated.',
-  });
+  const portal = getAdminPortalScope(req);
+  const cookieName = getAdminCookieName(portal);
+  const baseOpts = getAdminCookieOptions(req);
 
-  response.cookies.set('gl_admin_session', '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 0,
-    path: '/',
-  });
+  const response = NextResponse.json(
+    {
+      success: true,
+      portal,
+      message: 'Admin session terminated.',
+    },
+    {
+      headers: {
+        'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
+      },
+    }
+  );
 
-  response.cookies.set('nexus_admin_session', '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 0,
-    path: '/',
-  });
+  response.cookies.set(cookieName, '', { ...baseOpts, maxAge: 0 });
+  if (portal === 'main') {
+    response.cookies.set('nexus_admin_session', '', { ...baseOpts, maxAge: 0 });
+  }
 
   return response;
 }

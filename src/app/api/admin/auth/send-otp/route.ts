@@ -1,28 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { sendAdminLoginOtpServer } from '@/src/lib/admin-auth';
+import { sendAdminLoginOtpServer, getAdminPortalScope } from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 import { checkLoginIpLockout } from '@/src/lib/login-lockout';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
+};
+
 export async function POST(req: NextRequest) {
-  const ipLock = checkLoginIpLockout(req, 'admin');
+  const portal = getAdminPortalScope(req);
+  const lockoutScope = portal === 'adult' ? 'admin_adult' : 'admin';
+
+  const ipLock = checkLoginIpLockout(req, lockoutScope);
   if (ipLock.blocked) {
     return NextResponse.json(
       {
         success: false,
+        portal,
         locked: true,
         retryAfterSeconds: ipLock.retryAfterSeconds,
         error: ipLock.message,
       },
       {
         status: 429,
-        headers: { 'Retry-After': String(ipLock.retryAfterSeconds) },
+        headers: { ...NO_CACHE_HEADERS, 'Retry-After': String(ipLock.retryAfterSeconds) },
       }
     );
   }
 
-  // Rate limit: 5 requests per 5 minutes per IP
+  // Rate limit: 5 requests per 5 minutes per IP per portal
   const rateLimit = checkRateLimit(req, {
-    keyPrefix: 'admin_send_otp',
+    keyPrefix: `admin_send_otp_${portal}`,
     limit: 5,
     windowMs: 5 * 60 * 1000,
   });
@@ -32,27 +43,32 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await sendAdminLoginOtpServer();
+    const result = await sendAdminLoginOtpServer(portal);
     if (!result.success) {
       return NextResponse.json(
         {
           success: false,
+          portal,
           error: result.error || 'Failed to dispatch email verification code.',
           hint: result.message || undefined,
         },
-        { status: 502 }
+        { status: 502, headers: NO_CACHE_HEADERS }
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      message: result.message,
-      provider: result.provider,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        portal,
+        message: result.message,
+        provider: result.provider,
+      },
+      { headers: NO_CACHE_HEADERS }
+    );
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Error dispatching OTP.' },
-      { status: 500 }
+      { success: false, portal, error: error?.message || 'Error dispatching OTP.' },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }

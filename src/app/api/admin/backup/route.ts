@@ -20,8 +20,10 @@ import { verifySameOrigin } from '@/src/lib/security';
 import { Group, GroupComment } from '@/src/types';
 import { getPool } from '@/src/lib/db';
 import { parseMysqlGroupRow } from '@/src/lib/groups-dal';
-import { generateSlug } from '@/src/utils/helpers';
+import { listBlogPosts, upsertBlogPostsBatch } from '@/src/lib/blog-dal';
+import { generateSlug, isAdultGroup } from '@/src/utils/helpers';
 import { uploadRawToR2 } from '@/src/lib/r2-storage';
+import { revalidatePath } from 'next/cache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -40,6 +42,8 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const isFullBackup = searchParams.get('full') === 'true';
+  const includeBlogs = searchParams.get('includeBlogs') !== 'false';
+  const isAdultPortal = auth.portal === 'adult';
 
   try {
     const pool = getPool();
@@ -62,9 +66,15 @@ export async function GET(req: NextRequest) {
       db = getGroupsDatabase();
     }
 
+    // Scope exported groups to the active admin portal (main vs adult)
+    db = db.filter((g) => (isAdultPortal ? isAdultGroup(g) : !isAdultGroup(g)));
+
     const restrictedKeywords = getRestrictedKeywordsServer();
     const customScripts = getCustomScriptsServer();
     const adsTxt = getAdsTxtServer();
+    const blogPosts = includeBlogs
+      ? await listBlogPosts({ status: 'all', domainScope: auth.portal }).catch(() => [])
+      : [];
 
     let totalComments = 0;
     const allFlatComments: (GroupComment & { groupTitle: string; groupPlatform: string })[] = [];
@@ -84,16 +94,21 @@ export async function GET(req: NextRequest) {
 
     const backupData = {
       success: true,
-      appName: 'Group Links Community Master Backup',
-      version: '4.0.0',
+      appName: isAdultPortal
+        ? 'Adult Group Links Community Master Backup'
+        : 'Group Links Community Master Backup',
+      version: '4.1.0',
+      portalScope: auth.portal,
       storageEngine: pool ? 'MySQL (Native)' : 'In-Memory Fallback',
       exportedAt: new Date().toISOString(),
       totalGroups: db.length,
+      totalBlogPosts: blogPosts.length,
       totalComments,
       restrictedKeywords,
       customScripts,
       adsTxt,
       groups: db,
+      blogPosts,
       allComments: allFlatComments,
     };
 
@@ -211,6 +226,31 @@ export async function POST(req: NextRequest) {
       saveAdsTxtServer(body.adsTxt);
     }
 
+    // Restore blog posts if included in the backup bundle (strictly scoped to active portal)
+    let blogRestored: { created: number; updated: number; skipped: number } | null = null;
+    if (body && Array.isArray(body.blogPosts) && body.blogPosts.length > 0) {
+      try {
+        const scopedBlogPosts = body.blogPosts.map((p: any) => ({
+          ...p,
+          domainScope: auth.portal,
+        }));
+        const bRes = await upsertBlogPostsBatch(scopedBlogPosts, {
+          mode: mode === 'replace' ? 'overwrite' : 'skip',
+        });
+        blogRestored = {
+          created: bRes.created,
+          updated: bRes.updated,
+          skipped: bRes.skipped,
+        };
+        try {
+          revalidatePath('/blog');
+          revalidatePath('/sitemap.xml');
+        } catch {}
+      } catch (blogErr: any) {
+        console.warn('[Backup POST blog restore notice]:', blogErr?.message);
+      }
+    }
+
     const pool = getPool();
 
     if (mode === 'replace') {
@@ -279,7 +319,8 @@ export async function POST(req: NextRequest) {
         mode: 'replace',
         total: totalInserted > 0 ? totalInserted : res.total,
         totalComments: res.totalComments,
-        message: `Database replaced successfully: ${totalInserted > 0 ? totalInserted : res.total} groups restored.`,
+        blogRestored,
+        message: `Database replaced successfully: ${totalInserted > 0 ? totalInserted : res.total} groups restored${blogRestored ? ` (+ ${blogRestored.created} created, ${blogRestored.updated} updated blog posts)` : ''}.`,
       });
     } else {
       let totalInserted = 0;
@@ -348,7 +389,8 @@ export async function POST(req: NextRequest) {
         updated: res.updated,
         total: res.total,
         totalComments: res.totalComments,
-        message: `Successfully merged backup: ${res.added} added, ${res.updated} updated (${res.total} total groups).`,
+        blogRestored,
+        message: `Successfully merged backup: ${res.added} added, ${res.updated} updated (${res.total} total groups)${blogRestored ? `, plus ${blogRestored.created} added / ${blogRestored.updated} updated blog posts` : ''}.`,
       });
     }
   } catch (error: any) {

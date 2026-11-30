@@ -1,8 +1,9 @@
 import React, { Suspense, cache } from 'react';
 import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { getGroupBySlug, getRelatedGroups } from '@/src/lib/groups-dal';
+import { getGroupBySlug, getRelatedGroups, getGroupPopularityRank } from '@/src/lib/groups-dal';
 import { buildPageMetadata, generateGroupJsonLd, generateBreadcrumbsJsonLd } from '@/src/lib/rank';
+import { analyzeGroupContent, generateGroupFaqJsonLd } from '@/src/lib/group-content-analyzer';
 import { GroupDetailPage } from '@/src/components/GroupDetailPage';
 import { getGroupUrlPath, categoryToSlug, isAdultGroup } from '@/src/utils/helpers';
 import { getContentSettings } from '@/src/lib/content-settings';
@@ -36,8 +37,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const canonicalPath = getGroupUrlPath(group);
   const seo = SEOManager.resolveDetail(group);
+  const groupIsAdult = isAdultGroup(group);
 
-  return buildPageMetadata({
+  const meta = buildPageMetadata({
     title: seo.title,
     description: seo.description,
     imageUrl: group.imageUrl,
@@ -45,6 +47,19 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     rawTitle: true,
     keywords: group.rankKeywords || [group.title, `${group.platform} group`, group.category],
   });
+
+  if (groupIsAdult) {
+    const adultCanonical = `https://adult.grouplinks.app${canonicalPath}`;
+    return {
+      ...meta,
+      alternates: { ...meta.alternates, canonical: adultCanonical },
+      openGraph: meta.openGraph
+        ? { ...meta.openGraph, url: adultCanonical, siteName: 'Adult Group Links (18+)' }
+        : undefined,
+    };
+  }
+
+  return meta;
 }
 
 export default async function GroupPage({ params }: PageProps) {
@@ -53,19 +68,38 @@ export default async function GroupPage({ params }: PageProps) {
   const isAdultSub = await (await import('@/src/lib/subdomain')).isAdultSubdomainRequest();
   const groupIsAdult = group ? isAdultGroup(group) : false;
 
-  if (!group || group.isExpired || group.isActive === false || (groupIsAdult && !isAdultSub) || (!groupIsAdult && isAdultSub)) {
+  if (!group || group.isExpired || group.isActive === false) {
     const categorySlug = group ? categoryToSlug(group.category || 'Tech & Programming') : 'all';
     redirect(`/category/${categorySlug}?notice=expired`);
   }
 
-  const relatedGroups = await getRelatedGroups(group, 6);
-  const jsonLd = generateGroupJsonLd(group);
-  const canonicalPath = getGroupUrlPath(group);
-  const breadcrumbJsonLd = generateBreadcrumbsJsonLd([
-    { name: 'Home', url: '/' },
-    { name: `${group.platform.toUpperCase()} Groups`, url: `/${group.platform}-groups` },
-    { name: group.title, url: canonicalPath },
+  if (groupIsAdult && !isAdultSub) {
+    redirect(`https://adult.grouplinks.app/group/${group.slug || slug}`);
+  }
+  if (!groupIsAdult && isAdultSub) {
+    redirect(`https://grouplinks.app/group/${group.slug || slug}`);
+  }
+
+  const [relatedGroups, popularityRank] = await Promise.all([
+    getRelatedGroups(group, 6),
+    getGroupPopularityRank(group.id).catch(() => null),
   ]);
+  const jsonLd = generateGroupJsonLd(group);
+  const contentAnalysis = analyzeGroupContent(group);
+  const faqJsonLd = generateGroupFaqJsonLd(contentAnalysis.faqs);
+  const canonicalPath = getGroupUrlPath(group);
+  const breadcrumbJsonLd = generateBreadcrumbsJsonLd(
+    groupIsAdult
+      ? [
+          { name: '18+ Groups', url: '/' },
+          { name: group.title, url: canonicalPath },
+        ]
+      : [
+          { name: 'Home', url: '/' },
+          { name: `${group.platform.toUpperCase()} Groups`, url: `/${group.platform}-groups` },
+          { name: group.title, url: canonicalPath },
+        ]
+  );
 
   return (
     <>
@@ -77,8 +111,18 @@ export default async function GroupPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
+      {faqJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        />
+      )}
       <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">Loading Community...</div>}>
-        <GroupDetailPage group={group} relatedGroups={relatedGroups} />
+        <GroupDetailPage
+          group={group}
+          relatedGroups={relatedGroups}
+          initialPopularityRank={popularityRank}
+        />
       </Suspense>
     </>
   );

@@ -92,7 +92,7 @@ export function formatLockoutRemaining(remainingMs: number): string {
 
 export function checkLoginIpLockout(
   req: NextRequest,
-  scope: 'admin' | 'user' = 'user'
+  scope: 'admin' | 'admin_adult' | 'user' = 'user'
 ): {
   blocked: boolean;
   ip: string;
@@ -154,7 +154,7 @@ export function checkLoginIpLockout(
  */
 export function recordFailedPasswordAttempt(
   req: NextRequest,
-  scope: 'admin' | 'user' = 'user'
+  scope: 'admin' | 'admin_adult' | 'user' = 'user'
 ): {
   blocked: boolean;
   failedCount: number;
@@ -204,7 +204,7 @@ export function recordFailedPasswordAttempt(
   };
 }
 
-export function clearLoginIpLockout(req: NextRequest, scope: 'admin' | 'user' = 'user'): void {
+export function clearLoginIpLockout(req: NextRequest, scope: 'admin' | 'admin_adult' | 'user' = 'user'): void {
   const ip = extractClientIp(req);
   const key = `${scope}:${ip}`;
   const store = loadLockouts();

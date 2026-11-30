@@ -21,6 +21,7 @@ export async function GET() {
   const staticRoutes = [
     { path: '/', priority: '1.0', changefreq: 'daily' },
     { path: '/active24hours', priority: '0.9', changefreq: 'hourly' },
+    { path: '/active7days', priority: '0.9', changefreq: 'daily' },
     { path: '/categories', priority: '0.9', changefreq: 'daily' },
     { path: '/countries', priority: '0.8', changefreq: 'weekly' },
     { path: '/languages', priority: '0.8', changefreq: 'weekly' },

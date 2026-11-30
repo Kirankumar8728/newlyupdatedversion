@@ -27,7 +27,8 @@ import {
   getLoginOtpRateLimitStatus,
   requestPasswordReset, 
   confirmPasswordReset,
-  getResetRateLimitStatus
+  getResetRateLimitStatus,
+  isAdultAdminPortal
 } from '../utils/adminAuth';
 
 interface AdminLoginModalProps {
@@ -41,6 +42,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onClose,
   onLoginSuccess,
 }) => {
+  const isAdultPortal = isAdultAdminPortal();
   // Views: 'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify'
   const [view, setView] = useState<'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify'>('login_credentials');
   
@@ -280,9 +282,11 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       <div className="relative w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden p-6 sm:p-8">
         
         {/* URL Route Badge */}
-        <div className="absolute top-4 left-6 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-mono text-neutral-500">
-          <span>Route:</span>
-          <strong className="text-indigo-600 dark:text-indigo-400">/kiran8728</strong>
+        <div className="absolute top-4 left-6 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[10px] font-mono text-neutral-500">
+          <span>Portal:</span>
+          <strong className={isAdultPortal ? 'text-rose-600 dark:text-rose-400' : 'text-indigo-600 dark:text-indigo-400'}>
+            {isAdultPortal ? 'adult.grouplinks.app/kiran8728' : 'grouplinks.app/kiran8728'}
+          </strong>
         </div>
 
         {/* Close Button */}
@@ -298,15 +302,23 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           {view === 'login_credentials' && (
             <div>
               <div className="flex items-center gap-3 mb-6">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-inner">
+                <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center shadow-inner ${
+                  isAdultPortal
+                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
+                    : 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
+                }`}>
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <div>
                   <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white">
-                    Admin Portal Login
+                    {isAdultPortal ? 'Adult 18+ Admin Portal' : 'Admin Portal Login'}
                   </h2>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Direct access via <strong>/kiran8728</strong>
+                    {isAdultPortal ? (
+                      <>Isolated 18+ directory login for <strong>adult.grouplinks.app</strong></>
+                    ) : (
+                      <>Direct access via <strong>/kiran8728</strong></>
+                    )}
                   </p>
                 </div>
               </div>

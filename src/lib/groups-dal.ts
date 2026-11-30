@@ -272,18 +272,24 @@ async function fetchGroupsFromMySQL(options: GetGroupsOptions): Promise<Paginate
 
     const onAdultSubdomain = await isAdultSubdomainRequest();
 
-    // Adult filter
-    if (options.showAdultOnly || onAdultSubdomain) {
-      conditions.push('(isNsfw = 1 OR category IN (\'Adult / 18+\', \'Adult\', \'18+\'))');
-    } else if (options.includeAdult === false || options.hideAdultFilter) {
-      conditions.push('isNsfw = 0');
-      conditions.push("category NOT IN ('Adult / 18+', 'Adult', '18+')");
+    // Strict domain isolation:
+    // - adult.grouplinks.app ONLY ever queries adult 18+ groups
+    // - grouplinks.app NEVER queries adult 18+ groups
+    if (onAdultSubdomain) {
+      conditions.push("(isNsfw = 1 OR LOWER(category) IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))");
+    } else {
+      conditions.push('(isNsfw = 0 OR isNsfw IS NULL)');
+      conditions.push("(category IS NULL OR LOWER(category) NOT IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))");
     }
 
-    // Category filter
+    // Category filter (skip redundant adult category aliases on adult subdomain so all adult variants show)
+    const lowerCat = (options.category || '').trim().toLowerCase();
+    const isAdultCategoryAlias = ['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(lowerCat);
     if (options.category && options.category !== 'all' && options.category !== 'All Categories') {
-      conditions.push('category = ?');
-      params.push(options.category);
+      if (!(onAdultSubdomain && isAdultCategoryAlias)) {
+        conditions.push('category = ?');
+        params.push(options.category);
+      }
     }
 
     // Platform filter
@@ -406,20 +412,22 @@ export async function getGroups(options: GetGroupsOptions = {}): Promise<Paginat
   const safeOptions: GetGroupsOptions = { ...options };
 
   if (onAdultSubdomain) {
+    // Dedicated adult.grouplinks.app subdomain ALWAYS shows adult 18+ groups regardless of main-domain AdSense hide setting
     safeOptions.showAdultOnly = true;
     safeOptions.includeAdult = true;
-  } else {
-    // Strict Domain Isolation: If showAdultOnly is not set and includeAdult is not true, hide adult groups
-    if (!safeOptions.showAdultOnly && !safeOptions.includeAdult) {
-      safeOptions.hideAdultFilter = true;
+    safeOptions.hideAdultFilter = false;
+    const lowerCat = (safeOptions.category || '').trim().toLowerCase();
+    if (['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(lowerCat)) {
+      safeOptions.category = undefined;
     }
-  }
-
-  if (isAdultContentHidden() || safeOptions.hideAdultFilter) {
+  } else {
+    // Strict Main-Domain Isolation: adult 18+ groups NEVER appear on grouplinks.app
+    safeOptions.showAdultOnly = false;
     safeOptions.includeAdult = false;
-    if (safeOptions.category === 'Adult / 18+' || safeOptions.showAdultOnly) {
+    safeOptions.hideAdultFilter = true;
+    const lowerCat = (safeOptions.category || '').trim().toLowerCase();
+    if (['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(lowerCat)) {
       safeOptions.category = 'Tech & Programming';
-      safeOptions.showAdultOnly = false;
     }
   }
 
@@ -439,22 +447,16 @@ export async function getGroups(options: GetGroupsOptions = {}): Promise<Paginat
   const mysqlResult = await fetchGroupsFromMySQL(safeOptions);
   if (mysqlResult && mysqlResult.groups.length > 0) {
     await checkDmcaTimeout(mysqlResult.groups);
-    
-    const isAdultMode = Boolean(onAdultSubdomain || safeOptions.showAdultOnly || safeOptions.category === 'Adult / 18+');
-    mysqlResult.groups = isAdultMode 
+    mysqlResult.groups = onAdultSubdomain
       ? mysqlResult.groups.filter(g => isAdultGroup(g))
       : mysqlResult.groups.filter(g => !isAdultGroup(g));
-    
     return mysqlResult;
   }
 
   const storeResult = await getGroupsFromStore(safeOptions as any);
   if (storeResult && storeResult.groups.length > 0) {
     await checkDmcaTimeout(storeResult.groups);
-    
-    // Strict isolation
-    const isAdultMode = Boolean(onAdultSubdomain || safeOptions.showAdultOnly || safeOptions.category === 'Adult / 18+');
-    storeResult.groups = isAdultMode
+    storeResult.groups = onAdultSubdomain
       ? storeResult.groups.filter(g => isAdultGroup(g))
       : storeResult.groups.filter(g => !isAdultGroup(g));
   }
@@ -465,7 +467,8 @@ export async function getGroups(options: GetGroupsOptions = {}): Promise<Paginat
  * Direct real-time category DAL call without stale caching.
  */
 export async function getCachedCategoryGroups(category: string, limit = 20): Promise<PaginatedGroupsResult> {
-  const effectiveCategory = (category === 'Adult / 18+' && isAdultContentHidden())
+  const onAdultSubdomain = await isAdultSubdomainRequest();
+  const effectiveCategory = (!onAdultSubdomain && category === 'Adult / 18+')
     ? 'Tech & Programming'
     : category;
 
@@ -593,16 +596,15 @@ export const getGroupByIdOrSlug = getGroupBySlug;
  * Fast count of all active groups for sitemap chunk calculation.
  */
 export async function getActiveGroupsCount(): Promise<number> {
-  const isHidden = isAdultContentHidden();
   const onAdultSubdomain = await isAdultSubdomainRequest();
   const pool = getPool();
   if (pool) {
     try {
       let sql = 'SELECT COUNT(*) as count FROM groups_dir WHERE (is_active = 1 OR is_active IS NULL)';
       if (onAdultSubdomain) {
-        sql += " AND (isNsfw = 1 OR category IN ('Adult / 18+', 'Adult', '18+'))";
-      } else if (isHidden) {
-        sql += " AND category NOT IN ('Adult / 18+', 'Adult', '18+')";
+        sql += " AND (isNsfw = 1 OR LOWER(category) IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))";
+      } else {
+        sql += " AND (isNsfw = 0 OR isNsfw IS NULL) AND (category IS NULL OR LOWER(category) NOT IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))";
       }
       const res: any = await executeWithTimeout(pool.query(sql), 3000);
       if (res && res[0] && res[0][0]) {
@@ -611,7 +613,7 @@ export async function getActiveGroupsCount(): Promise<number> {
     } catch {}
   }
   const store = getGroupsDatabase();
-  return store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (onAdultSubdomain ? isAdultGroup(g) : (!isHidden || !isAdultGroup(g)))).length;
+  return store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g))).length;
 }
 
 /**
@@ -634,7 +636,6 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
 }>> {
   const safeLimit = Math.max(1, Math.min(25000, limit));
   const safeOffset = Math.max(0, offset);
-  const isHidden = isAdultContentHidden();
   const onAdultSubdomain = await isAdultSubdomainRequest();
 
   const pool = getPool();
@@ -642,9 +643,9 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
     try {
       let whereCond = 'WHERE (is_active = 1 OR is_active IS NULL)';
       if (onAdultSubdomain) {
-        whereCond += " AND (isNsfw = 1 OR category IN ('Adult / 18+', 'Adult', '18+'))";
-      } else if (isHidden) {
-        whereCond += " AND category NOT IN ('Adult / 18+', 'Adult', '18+')";
+        whereCond += " AND (isNsfw = 1 OR LOWER(category) IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))";
+      } else {
+        whereCond += " AND (isNsfw = 0 OR isNsfw IS NULL) AND (category IS NULL OR LOWER(category) NOT IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))";
       }
 
       const sql = `
@@ -688,7 +689,7 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
 
   // Fallback to in-memory store
   const store = getGroupsDatabase();
-  const active = store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (!isHidden || !isAdultGroup(g)));
+  const active = store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g)));
   const sliced = active.slice(safeOffset, safeOffset + safeLimit);
   return sliced.map(g => ({
     id: g.id,
@@ -1342,6 +1343,14 @@ export async function get24HourTrending(
     }
   }
 
+  const onAdultSubdomain = await isAdultSubdomainRequest();
+  const adultSqlClause = onAdultSubdomain
+    ? `AND (g.isNsfw = 1 OR LOWER(g.category) LIKE '%adult%' OR LOWER(g.category) LIKE '%18+%')`
+    : `AND (g.isNsfw = 0 OR g.isNsfw IS NULL) AND LOWER(COALESCE(g.category, '')) NOT LIKE '%adult%' AND LOWER(COALESCE(g.category, '')) NOT LIKE '%18+%'`;
+  const adultBackfillClause = onAdultSubdomain
+    ? `AND (isNsfw = 1 OR LOWER(category) LIKE '%adult%' OR LOWER(category) LIKE '%18+%')`
+    : `AND (isNsfw = 0 OR isNsfw IS NULL) AND LOWER(COALESCE(category, '')) NOT LIKE '%adult%' AND LOWER(COALESCE(category, '')) NOT LIKE '%18+%'`;
+
   const pool = getPool();
   if (pool) {
     try {
@@ -1366,6 +1375,7 @@ export async function get24HourTrending(
         INNER JOIN groups_dir g ON g.id = a.group_id
         WHERE a.created_at >= NOW() - INTERVAL 1 DAY
           AND g.isActive = 1
+          ${adultSqlClause}
           ${platformCondition}
         GROUP BY a.group_id
         ORDER BY score_24h DESC
@@ -1419,7 +1429,7 @@ export async function get24HourTrending(
 
         const [backfillRows]: any = await executeWithTimeout(
           pool.query(
-            `SELECT ${GROUP_CARD_COLUMNS} FROM groups_dir WHERE isActive = 1 AND (isExpired = 0 OR isExpired IS NULL) ${platformCondition} ${excludeClause} ORDER BY clicks DESC, upvotes DESC LIMIT ?`,
+            `SELECT ${GROUP_CARD_COLUMNS} FROM groups_dir WHERE isActive = 1 AND (isExpired = 0 OR isExpired IS NULL) ${adultBackfillClause} ${platformCondition.replace(/g\./g, '')} ${excludeClause} ORDER BY clicks DESC, upvotes DESC LIMIT ?`,
             backfillParams
           ),
           3000
@@ -1495,6 +1505,14 @@ export async function get7DayTrending(
     }
   }
 
+  const onAdultSubdomain = await isAdultSubdomainRequest();
+  const adultSqlClause = onAdultSubdomain
+    ? `AND (g.isNsfw = 1 OR LOWER(g.category) LIKE '%adult%' OR LOWER(g.category) LIKE '%18+%')`
+    : `AND (g.isNsfw = 0 OR g.isNsfw IS NULL) AND LOWER(COALESCE(g.category, '')) NOT LIKE '%adult%' AND LOWER(COALESCE(g.category, '')) NOT LIKE '%18+%'`;
+  const adultBackfillClause = onAdultSubdomain
+    ? `AND (isNsfw = 1 OR LOWER(category) LIKE '%adult%' OR LOWER(category) LIKE '%18+%')`
+    : `AND (isNsfw = 0 OR isNsfw IS NULL) AND LOWER(COALESCE(category, '')) NOT LIKE '%adult%' AND LOWER(COALESCE(category, '')) NOT LIKE '%18+%'`;
+
   const pool = getPool();
   if (pool) {
     try {
@@ -1519,6 +1537,7 @@ export async function get7DayTrending(
         INNER JOIN groups_dir g ON g.id = a.group_id
         WHERE a.created_at >= NOW() - INTERVAL 7 DAY
           AND g.isActive = 1
+          ${adultSqlClause}
           ${platformCondition}
         GROUP BY a.group_id
         ORDER BY score_7d DESC
@@ -1571,7 +1590,7 @@ export async function get7DayTrending(
 
         const [backfillRows]: any = await executeWithTimeout(
           pool.query(
-            `SELECT ${GROUP_CARD_COLUMNS} FROM groups_dir WHERE isActive = 1 AND (isExpired = 0 OR isExpired IS NULL) ${platformCondition} ${excludeClause} ORDER BY clicks DESC, upvotes DESC LIMIT ?`,
+            `SELECT ${GROUP_CARD_COLUMNS} FROM groups_dir WHERE isActive = 1 AND (isExpired = 0 OR isExpired IS NULL) ${adultBackfillClause} ${platformCondition.replace(/g\./g, '')} ${excludeClause} ORDER BY clicks DESC, upvotes DESC LIMIT ?`,
             backfillParams
           ),
           3000
@@ -1607,6 +1626,96 @@ export async function get7DayTrending(
 }
 
 export const get7DayTrendingGroups = get7DayTrending;
+
+export interface GroupPopularityRankSummary {
+  groupId: string;
+  rank24h: number;
+  score24h: number;
+  leader24hScore: number;
+  pointsNeededForHome3rd: number;
+  chance24hPercent: number;
+  isHome3rdQualified: boolean;
+  totalContenders24h: number;
+  cycle24hRemaining: string;
+  rank7d: number;
+  score7d: number;
+  leader7dScore: number;
+  pointsNeededForHome20th: number;
+  chance7dPercent: number;
+  isHome20thQualified: boolean;
+  totalContenders7d: number;
+}
+
+function computeChancePercent(rank: number, score: number, leaderScore: number, totalContenders: number): number {
+  if (rank <= 1) return 100;
+  const safeLeader = Math.max(1, leaderScore);
+  const ratio = Math.min(1, Math.max(0, score / safeLeader));
+  const rankFactor = Math.max(0, 1 - (rank - 1) / Math.max(15, Math.min(totalContenders, 60)));
+  const raw = Math.round(14 + ratio * 56 + rankFactor * 26);
+  return Math.max(12, Math.min(97, raw));
+}
+
+/**
+ * Computes real-time 24-Hour (#3 place on Home Page) and 7-Day (#20 place on Home Page)
+ * popularity rank & qualification chances for any active group.
+ */
+export async function getGroupPopularityRank(groupId: string): Promise<GroupPopularityRankSummary> {
+  const [board24, board7] = await Promise.all([
+    get24HourTrending(250).catch(() => ({
+      groups: [] as any[],
+      champion: null,
+      cycleExpiration: { expiresAt: new Date(), expiresIso: new Date().toISOString(), formatted: '24h cycle', hoursLeft: 12, minutesLeft: 0 },
+      totalContenders: 0,
+    })),
+    get7DayTrending(250).catch(() => ({
+      groups: [] as any[],
+      champion: null,
+      totalContenders: 0,
+    })),
+  ]);
+
+  const list24: any[] = board24.groups || [];
+  const list7: any[] = board7.groups || [];
+  const total24 = Math.max(list24.length, 1);
+  const total7 = Math.max(list7.length, 1);
+
+  const idx24 = list24.findIndex((g: any) => g.id === groupId);
+  const idx7 = list7.findIndex((g: any) => g.id === groupId);
+
+  const leader24Score = Math.max(1, Number(list24[0]?.score24h ?? list24[0]?.activity24h?.score ?? 10));
+  const leader7Score = Math.max(1, Number(list7[0]?.score7d ?? list7[0]?.activity24h?.score ?? 25));
+
+  const rank24h = idx24 >= 0 ? idx24 + 1 : total24 + 1;
+  const score24h = idx24 >= 0 ? Number(list24[idx24].score24h ?? list24[idx24].activity24h?.score ?? 0) : 0;
+  const isHome3rdQualified = rank24h === 1;
+  const pointsNeededForHome3rd = isHome3rdQualified ? 0 : Math.max(1, leader24Score - score24h + 1);
+  const chance24hPercent = computeChancePercent(rank24h, score24h, leader24Score, total24);
+
+  const rank7d = idx7 >= 0 ? idx7 + 1 : total7 + 1;
+  const score7d = idx7 >= 0 ? Number(list7[idx7].score7d ?? list7[idx7].activity24h?.score ?? 0) : 0;
+  const isHome20thQualified = rank7d === 1;
+  const pointsNeededForHome20th = isHome20thQualified ? 0 : Math.max(1, leader7Score - score7d + 1);
+  const chance7dPercent = computeChancePercent(rank7d, score7d, leader7Score, total7);
+
+  return {
+    groupId,
+    rank24h,
+    score24h,
+    leader24hScore: leader24Score,
+    pointsNeededForHome3rd,
+    chance24hPercent,
+    isHome3rdQualified,
+    totalContenders24h: Math.max(total24, rank24h),
+    cycle24hRemaining: board24.cycleExpiration?.formatted || '24h live cycle',
+    rank7d,
+    score7d,
+    leader7dScore: leader7Score,
+    pointsNeededForHome20th,
+    chance7dPercent,
+    isHome20thQualified,
+    totalContenders7d: Math.max(total7, rank7d),
+  };
+}
 
 export async function getRelatedGroups(group: Group, limit = 6): Promise<Group[]> {
   const pool = getPool();

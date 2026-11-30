@@ -23,7 +23,7 @@ import { AdDisplay } from './AdDisplay';
 import { Footer } from './Footer';
 import { Breadcrumbs } from './Breadcrumbs';
 import { isGroupCurrentlySticky, sortGroupsWithSticky, getGroupUrlPath, tagToSlug, getPlatformListingUrl, getUpvotedGroupIds, toggleUserUpvoteGroup } from '@/src/utils/helpers';
-import { checkAdminSession, clearAdminSession } from '@/src/utils/adminAuth';
+import { checkAdminSession, clearAdminSession, verifyAdminSessionWithServer } from '@/src/utils/adminAuth';
 import { UserProfile } from '@/src/types/user';
 import { fetchCurrentSession, logoutUser } from '@/src/utils/userAuth';
 import { useAuth } from './AuthProvider';
@@ -241,7 +241,19 @@ export function MainAppView({
       if (adminActive) {
         setIsAdminDashboardOpen(true);
       } else {
-        setIsAdminLoginOpen(true);
+        let cancelled = false;
+        verifyAdminSessionWithServer().then(isAuthenticated => {
+          if (cancelled) return;
+          if (isAuthenticated) {
+            setIsAdminLoggedIn(true);
+            setIsAdminDashboardOpen(true);
+          } else {
+            setIsAdminLoginOpen(true);
+          }
+        });
+        return () => {
+          cancelled = true;
+        };
       }
     }
 
@@ -1110,7 +1122,7 @@ export function MainAppView({
 
                       {/* 24-Hour Trending Promotions Button directly below the 3rd Group */}
                       {index === 2 && (
-                        <div className="col-span-1 sm:col-span-2 lg:col-span-3 flex justify-center py-2">
+                        <div className="col-span-1 sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-center gap-2.5 py-2">
                           <Link
                             href="/active24hours"
                             prefetch={false}
@@ -1120,6 +1132,33 @@ export function MainAppView({
                             <span>View 24-Hour Trending Communities &amp; Rankings</span>
                             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-950/15 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100 uppercase tracking-wider">
                               24H LIVE
+                            </span>
+                            <span className="group-hover:translate-x-0.5 transition-transform text-xs">→</span>
+                          </Link>
+                          <Link
+                            href="/active7days"
+                            prefetch={false}
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 border border-indigo-400/40 shadow-sm shadow-indigo-500/20 hover:shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all group cursor-pointer"
+                          >
+                            <Trophy className="w-3.5 h-3.5 text-indigo-100" />
+                            <span>7-Day Ranking (#20 Home Spot)</span>
+                            <span className="group-hover:translate-x-0.5 transition-transform text-xs">→</span>
+                          </Link>
+                        </div>
+                      )}
+
+                      {/* 7-Day Popularity Ranking Button directly below the 20th Group */}
+                      {index === 19 && (
+                        <div className="col-span-1 sm:col-span-2 lg:col-span-3 flex justify-center py-2">
+                          <Link
+                            href="/active7days"
+                            prefetch={false}
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold text-white bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 border border-indigo-400/40 shadow-sm shadow-indigo-500/25 hover:shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all group cursor-pointer"
+                          >
+                            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                            <span>View 7-Day Popularity Rankings (#20 Home Spotlight)</span>
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-white/15 text-indigo-100 uppercase tracking-wider">
+                              7D LIVE
                             </span>
                             <span className="group-hover:translate-x-0.5 transition-transform text-xs">→</span>
                           </Link>

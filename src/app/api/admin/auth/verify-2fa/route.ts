@@ -1,28 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdmin2FAServer, getAdminCookieOptions } from '@/src/lib/admin-auth';
+import {
+  verifyAdmin2FAServer,
+  getAdminCookieOptions,
+  getAdminPortalScope,
+  getAdminCookieName,
+} from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 import { checkLoginIpLockout, recordFailedPasswordAttempt, clearLoginIpLockout } from '@/src/lib/login-lockout';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
+};
+
 export async function POST(req: NextRequest) {
-  const ipLock = checkLoginIpLockout(req, 'admin');
+  const portal = getAdminPortalScope(req);
+  const lockoutScope = portal === 'adult' ? 'admin_adult' : 'admin';
+
+  const ipLock = checkLoginIpLockout(req, lockoutScope);
   if (ipLock.blocked) {
     return NextResponse.json(
       {
         success: false,
+        portal,
         locked: true,
         retryAfterSeconds: ipLock.retryAfterSeconds,
         error: ipLock.message,
       },
       {
         status: 429,
-        headers: { 'Retry-After': String(ipLock.retryAfterSeconds) },
+        headers: { ...NO_CACHE_HEADERS, 'Retry-After': String(ipLock.retryAfterSeconds) },
       }
     );
   }
 
-  // Rate limit: 10 attempts per 15 minutes per IP
+  // Rate limit: 10 attempts per 15 minutes per IP per portal
   const rateLimit = checkRateLimit(req, {
-    keyPrefix: 'admin_login_2fa',
+    keyPrefix: `admin_login_2fa_${portal}`,
     limit: 10,
     windowMs: 15 * 60 * 1000,
   });
@@ -32,57 +48,68 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
-    const { code } = body;
+    const body = await req.json().catch(() => ({}));
+    const { code } = body || {};
 
     if (!code) {
       return NextResponse.json(
-        { success: false, error: 'Verification code is required.' },
-        { status: 400 }
+        { success: false, portal, error: 'Verification code is required.' },
+        { status: 400, headers: NO_CACHE_HEADERS }
       );
     }
 
-    const result = verifyAdmin2FAServer(code);
+    const result = verifyAdmin2FAServer(code, portal);
     if (!result.success || !result.token) {
-      const failStatus = recordFailedPasswordAttempt(req, 'admin');
+      const failStatus = recordFailedPasswordAttempt(req, lockoutScope);
       if (failStatus.blocked) {
         return NextResponse.json(
           {
             success: false,
+            portal,
             locked: true,
             retryAfterSeconds: failStatus.retryAfterSeconds,
             error: failStatus.message,
           },
           {
             status: 429,
-            headers: { 'Retry-After': String(failStatus.retryAfterSeconds) },
+            headers: { ...NO_CACHE_HEADERS, 'Retry-After': String(failStatus.retryAfterSeconds) },
           }
         );
       }
       return NextResponse.json(
-        { success: false, error: result.error || 'Invalid 2FA code.' },
-        { status: 401 }
+        { success: false, portal, error: result.error || 'Invalid 2FA code.' },
+        { status: 401, headers: NO_CACHE_HEADERS }
       );
     }
 
-    clearLoginIpLockout(req, 'admin');
+    clearLoginIpLockout(req, lockoutScope);
 
-    const response = NextResponse.json({
-      success: true,
-      token: result.token,
-      usedBackupCode: result.usedBackupCode,
-      message: 'Admin session authenticated successfully.',
-    });
+    const response = NextResponse.json(
+      {
+        success: true,
+        portal,
+        token: result.token,
+        usedBackupCode: result.usedBackupCode,
+        message:
+          portal === 'adult'
+            ? 'Adult 18+ Admin Portal session authenticated successfully.'
+            : 'Admin session authenticated successfully.',
+      },
+      { headers: NO_CACHE_HEADERS }
+    );
 
     const cookieOpts = getAdminCookieOptions(req);
-    response.cookies.set('gl_admin_session', result.token, cookieOpts);
-    response.cookies.set('nexus_admin_session', result.token, cookieOpts);
+    const cookieName = getAdminCookieName(portal);
+    response.cookies.set(cookieName, result.token, cookieOpts);
+    if (portal === 'main') {
+      response.cookies.set('nexus_admin_session', result.token, cookieOpts);
+    }
 
     return response;
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || '2FA verification failed.' },
-      { status: 500 }
+      { success: false, portal, error: error?.message || '2FA verification failed.' },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }

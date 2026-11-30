@@ -6,6 +6,7 @@ export interface SendOtpEmailParams {
   code: string;
   type?: 'magic_link' | 'admin_login' | 'admin_reset' | 'user_reset' | 'register' | 'general';
   displayName?: string;
+  portalLabel?: string;
 }
 
 export interface EmailDispatchResult {
@@ -52,6 +53,7 @@ async function sendViaResendRest(params: {
         html: params.html,
         text: params.text,
       }),
+      signal: AbortSignal.timeout(6000),
     });
 
     const data = await response.json().catch(() => null);
@@ -230,9 +232,9 @@ function createSmtpTransporter(cfg: { host: string; port: number; secure: boolea
       user: cfg.user,
       pass: cfg.pass,
     },
-    connectionTimeout: 10000,
-    greetingTimeout: 8000,
-    socketTimeout: 15000,
+    connectionTimeout: 5000,
+    greetingTimeout: 4000,
+    socketTimeout: 7000,
     tls: {
       rejectUnauthorized: false,
       minVersion: 'TLSv1.2',
@@ -288,6 +290,7 @@ async function sendViaSendGrid(params: {
           { type: 'text/html', value: params.html }
         ]
       }),
+      signal: AbortSignal.timeout(6000),
     });
 
     if (!res.ok) {
@@ -354,6 +357,7 @@ async function sendViaHostingerMailApi(params: {
         'Accept': 'application/json',
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(6000),
     });
 
     if (!res.ok) {
@@ -476,14 +480,15 @@ function buildOtpEmailHtml(code: string, type: SendOtpEmailParams['type'] = 'mag
  * Primary dispatch function to send real OTP verification emails
  */
 export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDispatchResult> {
-  const { to, code, type = 'magic_link' } = params;
+  const { to, code, type = 'magic_link', portalLabel } = params;
   const cleanTo = to.trim().toLowerCase();
+  const brandPrefix = portalLabel ? `[${portalLabel}]` : '[GroupLinks]';
 
   const defaultFrom = sanitizeKey(process.env.HOSTINGER_FROM) || sanitizeKey(process.env.RESEND_FROM) || sanitizeKey(process.env.SMTP_FROM) || sanitizeKey(process.env.EMAIL_FROM) || 'GroupLinks <noreply@grouplinks.app>';
   const subject = type === 'admin_login'
-    ? `[GroupLinks] Admin Portal 2FA Verification Code: ${code}`
+    ? `${brandPrefix} Admin Portal 2FA Verification Code: ${code}`
     : type === 'admin_reset'
-    ? `[GroupLinks] Password Reset Code: ${code}`
+    ? `${brandPrefix} Password Reset Code: ${code}`
     : type === 'user_reset'
     ? `[GroupLinks] Reset Your Password: ${code}`
     : type === 'register'
@@ -491,7 +496,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
     : `Your GroupLinks Verification Code: ${code}`;
 
   const html = buildOtpEmailHtml(code, type, cleanTo);
-  const text = `Your GroupLinks Verification Code is: ${code}\n\nThis code will expire in 15 minutes. Never share this code with anyone.\n\nIf you did not request this code, you can safely ignore this message.\n\nGroupLinks.app`;
+  const text = `Your ${portalLabel || 'GroupLinks'} Verification Code is: ${code}\n\nThis code will expire in 15 minutes. Never share this code with anyone.\n\nIf you did not request this code, you can safely ignore this message.\n\nGroupLinks.app`;
 
   const isAdmin = type === 'admin_login' || type === 'admin_reset';
 

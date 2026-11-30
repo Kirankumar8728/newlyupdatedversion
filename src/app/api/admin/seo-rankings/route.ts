@@ -109,11 +109,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const seoSettings = getSeoSettings();
-    const siteUrl = getSiteUrl();
+    const isAdultPortal = auth.portal === 'adult';
+    const siteUrl = isAdultPortal ? 'https://adult.grouplinks.app' : getSiteUrl();
     const domain = new URL(siteUrl).hostname.replace(/^www\./i, '');
 
     const [groupsResult, allPosts] = await Promise.all([
-      getGroups({ limit: 5000, pageSize: 5000, includeAdult: false }).catch(() => ({
+      getGroups({
+        limit: 5000,
+        pageSize: 5000,
+        showAdultOnly: isAdultPortal,
+        includeAdult: isAdultPortal,
+        hideAdultFilter: !isAdultPortal,
+      }).catch(() => ({
         groups: [],
         total: 0,
         page: 1,
@@ -121,7 +128,7 @@ export async function GET(req: NextRequest) {
         totalPages: 1,
         hasMore: false,
       })),
-      listBlogPosts({ status: 'all' }).catch(() => []),
+      listBlogPosts({ status: 'all', domainScope: auth.portal }).catch(() => []),
     ]);
 
     const groups = groupsResult.groups || [];

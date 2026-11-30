@@ -42,8 +42,8 @@ export async function GET(req: NextRequest) {
 
     if (format === 'txt' && id) {
       const post = await getBlogPostById(id);
-      if (!post) {
-        return NextResponse.json({ success: false, error: 'Blog post not found.' }, { status: 404 });
+      if (!post || (post.domainScope || 'main') !== auth.portal) {
+        return NextResponse.json({ success: false, error: 'Blog post not found in this portal.' }, { status: 404 });
       }
       const txtBody = formatBlogPostAsHtmlTxt(post);
       const safeName = `${post.slug || 'blog-post'}.txt`;
@@ -57,17 +57,20 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const posts = await listBlogPosts({ status: statusParam });
+    const posts = await listBlogPosts({ status: statusParam, domainScope: auth.portal });
     const bundle = buildBlogExportBundle(posts);
     const dateStamp = new Date().toISOString().slice(0, 10);
-    const filename = `grouplinks-blog-backup-${dateStamp}.json`;
+    const filename =
+      auth.portal === 'adult'
+        ? `adult-grouplinks-blog-backup-${dateStamp}.json`
+        : `grouplinks-blog-backup-${dateStamp}.json`;
 
     logAdminAction(
       ADMIN_EMAIL || 'admin',
       'BLOG_EXPORT',
       'blog',
       undefined,
-      { format, count: posts.length, status: statusParam },
+      { format, count: posts.length, status: statusParam, domainScope: auth.portal },
       req
     );
 
@@ -99,6 +102,15 @@ export async function POST(req: NextRequest) {
     const mode: BlogRestoreMode = body.mode === 'overwrite' ? 'overwrite' : 'skip';
 
     if (action === 'restore_starter') {
+      if (auth.portal === 'adult') {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Starter general articles belong to grouplinks.app only. Use JSON Backup or .txt/.html import to publish adult.grouplinks.app blog posts.',
+          },
+          { status: 400 }
+        );
+      }
       const result = await restoreStarterBlogPosts(mode);
       revalidateAllBlogPaths(result.posts.map((p) => p.slug));
 
@@ -138,7 +150,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const result = await upsertBlogPostsBatch(items, { mode });
+      const scopedItems = items.map((item) => ({ ...item, domainScope: auth.portal }));
+      const result = await upsertBlogPostsBatch(scopedItems, { mode });
       revalidateAllBlogPaths(result.posts.map((p) => p.slug));
 
       logAdminAction(
@@ -187,6 +200,7 @@ export async function POST(req: NextRequest) {
             seoTitle: parsed.seoTitle,
             seoDescription: parsed.seoDescription,
             status: targetStatus,
+            domainScope: auth.portal,
             publishedAt: targetStatus === 'published' ? new Date().toISOString() : null,
           };
         });
