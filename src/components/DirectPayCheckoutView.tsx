@@ -44,6 +44,7 @@ export function DirectPayCheckoutView({ initialGroups }: DirectPayCheckoutViewPr
   const searchParams = useSearchParams();
 
   const [groups, setGroups] = useState<Group[]>(initialGroups);
+  const [boostPlans, setBoostPlans] = useState<BoostPlan[]>(BOOST_PLANS);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_20min'); // Default to ₹99 (1% OFF)
   
@@ -89,6 +90,18 @@ export function DirectPayCheckoutView({ initialGroups }: DirectPayCheckoutViewPr
     if (qPlanId && getBoostPlanById(qPlanId)) {
       setSelectedPlanId(qPlanId);
     }
+
+    fetch('/api/settings/economy', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(data => {
+        if (data?.success && Array.isArray(data.boostPlans) && data.boostPlans.length > 0) {
+          setBoostPlans(data.boostPlans);
+          if (qPlanId && data.boostPlans.some((p: BoostPlan) => p.id === qPlanId)) {
+            setSelectedPlanId(qPlanId);
+          }
+        }
+      })
+      .catch(() => {});
   }, [initialGroups, searchParams]);
 
   // Auto redirect to /direct-promoted-groups on payment confirmation
@@ -118,7 +131,7 @@ export function DirectPayCheckoutView({ initialGroups }: DirectPayCheckoutViewPr
   };
 
   const selectedGroup = groups.find(g => g.id === selectedGroupId) || groups[0];
-  const selectedPlan = getBoostPlanById(selectedPlanId) || BOOST_PLANS.find(p => p.id === 'plan_20min') || BOOST_PLANS[0];
+  const selectedPlan = boostPlans.find(p => p.id === selectedPlanId) || boostPlans.find(p => p.id === 'plan_20min') || boostPlans[0];
 
   const handleExecuteCheckout = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { getGroups, createGroup, deleteMultipleGroups, getGroupById, getGroupBySlug, updateGroup } from '@/src/lib/groups-dal';
+import { getGroups, createGroup, deleteMultipleGroups, getGroupById, getGroupBySlug, updateGroup, sanitizeGroupForPublic } from '@/src/lib/groups-dal';
 import { sanitizeInput } from '@/src/lib/security';
 import { categoryToSlug, countryToSlug, languageToSlug, tagToSlug, validateGroupUrl, checkDuplicateCommunity, isGenericGroupTitle, generateSlug } from '@/src/utils/helpers';
 import { scrapeGroupMetadataDirect, normalizePlatformUrl, isGenericGroupImage } from '@/src/lib/metadata-scraper';
@@ -391,7 +391,7 @@ export async function POST(req: NextRequest) {
             {
               success: false,
               error: '🔒 Community updates by visitors or members are currently disabled by administration.',
-              group: targetGroup,
+              group: sanitizeGroupForPublic(targetGroup, { isAdmin: auth.isAdmin }),
             },
             { status: 403, headers: REALTIME_NO_CACHE_HEADERS }
           );
@@ -421,7 +421,7 @@ export async function POST(req: NextRequest) {
             success: false,
             error: `⏳ Update Cooldown Active: Listed communities can only be updated 1 time per week. Next available update in ${timeStr}.`,
             retryAfterHours: Math.ceil(remainingMs / (60 * 60 * 1000)),
-            group: targetGroup,
+            group: sanitizeGroupForPublic(targetGroup, { isAdmin: auth.isAdmin }),
           },
           { status: 429, headers: REALTIME_NO_CACHE_HEADERS }
         );
@@ -498,7 +498,7 @@ export async function POST(req: NextRequest) {
         updated: true,
         isUpdate: true,
         message: 'Existing group updated with latest platform details.',
-        group: savedGroup,
+        group: sanitizeGroupForPublic(savedGroup, { isAdmin: auth.isAdmin }),
       }, { status: 200, headers: REALTIME_NO_CACHE_HEADERS });
     }
 
@@ -599,6 +599,27 @@ export async function POST(req: NextRequest) {
       newGroup.claimedByUserId = auth.userId;
       newGroup.isClaimed = true;
       newGroup.verified = true;
+
+      // Award admin-configured new group submission reward credits
+      if (!body.updateExisting) {
+        try {
+          const { getFullRewardSettings } = await import('@/src/lib/economy-settings');
+          const { recordCreditTransaction } = await import('@/src/lib/user-dal');
+          const submitReward = Number(getFullRewardSettings().groupSubmitReward) || 0;
+          if (submitReward > 0) {
+            await recordCreditTransaction(
+              auth.userId,
+              'GROUP_SUBMIT_REWARD',
+              submitReward,
+              `Submitted new community "${newGroup.title}" (+${submitReward} Credits)`,
+              newGroup.id,
+              { groupTitle: newGroup.title, platform: newGroup.platform }
+            );
+          }
+        } catch (rewardErr: any) {
+          console.warn('[API /api/groups POST] Submit reward notice:', rewardErr?.message);
+        }
+      }
     }
 
     // Targeted ISR revalidation: only invalidate specific affected routes
@@ -635,7 +656,7 @@ export async function POST(req: NextRequest) {
       revalidatePath('/sitemap-groups.xml');
     } catch {}
 
-    return NextResponse.json({ success: true, group: newGroup }, { status: 201, headers: REALTIME_NO_CACHE_HEADERS });
+    return NextResponse.json({ success: true, group: sanitizeGroupForPublic(newGroup, { isAdmin: auth.isAdmin }) }, { status: 201, headers: REALTIME_NO_CACHE_HEADERS });
   } catch (error: any) {
     const isRestricted = error.message && (error.message.includes('prohibited') || error.message.includes('restricted') || error.message.includes('rejected') || error.message.includes('Zero tolerance') || error.message.includes('already listed'));
     const isDuplicate = Boolean(error.isDuplicate || (error.message && error.message.includes('already listed')));
@@ -643,7 +664,7 @@ export async function POST(req: NextRequest) {
       success: false,
       error: error.message,
       isDuplicate,
-      matchedGroup: error.matchedGroup || null,
+      matchedGroup: error.matchedGroup ? sanitizeGroupForPublic(error.matchedGroup, { isAdmin: false }) : null,
     }, { status: isRestricted ? 400 : 500, headers: REALTIME_NO_CACHE_HEADERS });
   }
 }

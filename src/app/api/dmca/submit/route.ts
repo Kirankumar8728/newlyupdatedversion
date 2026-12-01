@@ -64,15 +64,18 @@ Declaration & Details:
 ${description}
     `.trim();
 
-    // Dispatch DMCA notices to dmca@grouplinks.app, grouplinks@yahoo.com, and kirankumar8728@outlook.com
-    const targetRecipients = ['dmca@grouplinks.app', 'grouplinks@yahoo.com', 'kirankumar8728@outlook.com'];
+    const envRecipients = (process.env.DMCA_RECIPIENT_EMAILS || process.env.ADMIN_EMAIL || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => s.includes('@'));
+    const targetRecipients = envRecipients.length > 0 ? envRecipients : ['dmca@grouplinks.app'];
     for (const recipient of targetRecipients) {
-      process.env.ADMIN_EMAIL = recipient;
       await sendGroupFeedbackEmail({
         feedbackType: 'other',
         message: emailDetails,
         userEmail: email,
         groupTitle: groupUrl ? `[DMCA NOTICE] ${groupUrl}` : 'DMCA Takedown Notice',
+        toEmail: recipient,
       }).catch(() => {});
     }
 

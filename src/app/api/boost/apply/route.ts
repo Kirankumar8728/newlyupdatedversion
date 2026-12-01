@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGroupById, updateGroup } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getGroupById, updateGroup, sanitizeGroupForPublic } from '@/src/lib/groups-dal';
+import { getDynamicBoostPlanById } from '@/src/lib/economy-settings';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { recordCreditTransaction } from '@/src/lib/user-dal';
 import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Validate boost plan from authoritative server catalog
-    const plan = getBoostPlanById(planId);
+    const plan = getDynamicBoostPlanById(planId);
     if (!plan) {
       return NextResponse.json(
         { success: false, error: 'Invalid boost plan specified.' },
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Verify group exists and verify ownership (user owns group or is admin)
-    const group = await getGroupById(groupId);
+    const group = await getGroupById(groupId, { includePrivateFields: true });
     if (!group) {
       return NextResponse.json(
         { success: false, error: 'Target community not found.' },
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const creditCost = plan.price; // Required credits
+    const creditCost = plan.creditCost ?? plan.price; // Required credits
     const ledgerRes = await recordCreditTransaction(
       userId,
       'PROMOTION_SPEND',
@@ -108,17 +108,19 @@ export async function POST(req: NextRequest) {
       featured: true,
     } as any);
 
+    const resultGroup = updatedGroup || {
+      ...group,
+      isSticky: true,
+      isPromoted: true,
+      stickyUntil: newExpiry,
+      stickyOrder: 1,
+      featured: true,
+    };
+
     return NextResponse.json({
       success: true,
       message: `Promotion successfully activated for ${plan.durationLabel}!`,
-      group: updatedGroup || {
-        ...group,
-        isSticky: true,
-        isPromoted: true,
-        stickyUntil: newExpiry,
-        stickyOrder: 1,
-        featured: true,
-      },
+      group: sanitizeGroupForPublic(resultGroup as any, { isAdmin: auth.isAdmin }),
       stickyUntil: newExpiry,
       durationLabel: plan.durationLabel,
     });

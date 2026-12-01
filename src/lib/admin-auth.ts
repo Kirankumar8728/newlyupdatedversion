@@ -3,11 +3,12 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { sendOtpEmail } from './email';
+import { maskEmail } from '../utils/moderation';
 
 export type AdminPortalScope = 'main' | 'adult';
 
 // Base main-domain configuration strictly read from server environment variables
-export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'kirankumar8728@gmail.com').trim().toLowerCase();
+export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 export const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
 export const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 export const ADMIN_TOTP_SECRET = process.env.ADMIN_TOTP_SECRET || '';
@@ -109,7 +110,8 @@ export async function logAdminAction(
 ) {
   const ip = req ? req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '127.0.0.1' : '127.0.0.1';
   const scope = getAdminPortalScope(req);
-  console.log(`[ADMIN AUDIT:${scope.toUpperCase()}] ${new Date().toISOString()} | ${adminEmail} | ${action} | ${targetType}:${targetId || 'all'} | IP: ${ip}`, details || {});
+  const maskedActor = adminEmail && adminEmail.includes('@') ? maskEmail(adminEmail) : (adminEmail || 'admin');
+  console.log(`[ADMIN AUDIT:${scope.toUpperCase()}] ${new Date().toISOString()} | ${maskedActor} | ${action} | ${targetType}:${targetId || 'all'} | IP: ${ip}`, details || {});
 }
 
 // In-memory store for active admin sessions & OTPs
@@ -566,6 +568,14 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
 }> {
   try {
     const cfg = getPortalAdminConfig(scope);
+    if (!cfg.email || !cfg.email.includes('@')) {
+      return {
+        success: false,
+        error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
+        message: '',
+      };
+    }
+
     const otp = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
 
@@ -580,7 +590,7 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
     }
     writePersistedAdminOtpFile(scope === 'adult' ? { adultLoginOtp: otpState } : { loginOtp: otpState });
 
-    console.log(`[ADMIN SECURITY OTP:${scope.toUpperCase()}] Generated login verification code for ${cfg.email}`);
+    console.log(`[ADMIN SECURITY OTP:${scope.toUpperCase()}] Generated login verification code for ${maskEmail(cfg.email)}`);
 
     const emailResult = await sendOtpEmail({
       to: cfg.email,
@@ -612,7 +622,7 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
       success: true,
       provider: emailResult.provider,
       simulated: emailResult.simulated,
-      message: `A 6-digit verification code has been dispatched to ${cfg.email} via ${providerLabel}.`,
+      message: `A 6-digit verification code has been dispatched to the configured administrator email via ${providerLabel}.`,
     };
   } catch (err: any) {
     console.error('Failed to send admin login OTP:', err);
@@ -632,12 +642,20 @@ export async function requestAdminPasswordResetServer(
   scope: AdminPortalScope = 'main'
 ): Promise<{ success: boolean; message: string; error?: string }> {
   const cfg = getPortalAdminConfig(scope);
+  if (!cfg.email || !cfg.email.includes('@')) {
+    return {
+      success: false,
+      error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
+      message: '',
+    };
+  }
+
   const normalized = (emailInput || '').trim().toLowerCase();
   const isMatch = normalized === cfg.email || normalized === cfg.username;
   if (!isMatch) {
     return {
       success: false,
-      error: `Password reset is restricted to the authorized admin account (${cfg.email}).`,
+      error: 'Password reset is restricted to the authorized administrator account.',
       message: '',
     };
   }
@@ -674,7 +692,7 @@ export async function requestAdminPasswordResetServer(
 
     return {
       success: true,
-      message: `Password reset verification code dispatched to ${cfg.email}.`,
+      message: 'Password reset verification code dispatched to the configured administrator email.',
     };
   } catch (err: any) {
     console.error('Failed to send admin reset OTP:', err);

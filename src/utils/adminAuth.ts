@@ -6,8 +6,7 @@
 
 import { generateBackupRecoveryCodes, verifyTotpCode } from './totp';
 
-export const AUTHORIZED_ADMIN_EMAIL =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_ADMIN_EMAIL) || 'kirankumar8728@gmail.com';
+export const AUTHORIZED_ADMIN_EMAIL = '';
 export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = '';
 export const DEFAULT_TOTP_SECRET = '';
@@ -152,7 +151,8 @@ export function getAdminCredentials(): AdminCredentials {
 export function saveAdminCredentials(creds: AdminCredentials): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(getStorageKey(), JSON.stringify(creds));
+    const sanitized = { ...creds, passwordHash: '' };
+    localStorage.setItem(getStorageKey(), JSON.stringify(sanitized));
   } catch {}
 }
 
@@ -428,7 +428,7 @@ export async function requestAdminLoginOtp(
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ email: emailOrUsername || AUTHORIZED_ADMIN_EMAIL }),
+      body: JSON.stringify({ email: emailOrUsername || '' }),
     });
 
     const parsed = await safeParseApiResponse<any>(res);
@@ -436,21 +436,21 @@ export async function requestAdminLoginOtp(
     if (!parsed.ok || !data?.success) {
       return {
         success: false,
-        email: AUTHORIZED_ADMIN_EMAIL,
+        email: '',
         message: data?.error || parsed.error || 'Failed to dispatch email verification code.',
       };
     }
 
     return {
       success: true,
-      email: AUTHORIZED_ADMIN_EMAIL,
-      message: data.message || `A 6-digit verification code was sent to ${AUTHORIZED_ADMIN_EMAIL}.`,
+      email: '',
+      message: data.message || 'A 6-digit verification code was sent to the configured administrator email.',
       cooldownRemainingSeconds: 60,
     };
   } catch (err: any) {
     return {
       success: false,
-      email: AUTHORIZED_ADMIN_EMAIL,
+      email: '',
       message: err?.message || 'Error connecting to email service.',
     };
   }
@@ -481,7 +481,7 @@ export async function requestPasswordReset(
 
     return {
       success: true,
-      message: data.message || `Password reset code sent to ${AUTHORIZED_ADMIN_EMAIL}.`,
+      message: data.message || 'Password reset code sent to the configured administrator email.',
       cooldownRemainingSeconds: 60,
     };
   } catch (err: any) {

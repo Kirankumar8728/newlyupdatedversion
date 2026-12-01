@@ -4,7 +4,8 @@ export interface BoostPlan {
   durationLabel: string;
   durationMinutes: number;
   durationMs: number;
-  price: number; // in INR
+  price: number; // in INR (cash price)
+  creditCost?: number; // Credits required when paying with user points (defaults to price)
   originalPrice: number;
   discountPercentage?: number; // e.g. 2, 10, 20, 30, 40, 50, 80, 90
   badge?: string;

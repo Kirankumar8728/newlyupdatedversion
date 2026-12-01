@@ -58,12 +58,13 @@ export async function POST(req: NextRequest) {
     });
 
     let credited = false;
-    if (trackResult.newlyQualified && trackResult.rewardAmount > 0) {
+    const dynamicReward = trackResult.rewardAmount;
+    if (trackResult.newlyQualified && dynamicReward > 0) {
       const txResult = await recordCreditTransaction(
         referrer.id,
         'VISITOR_SHARE_REWARD',
-        VISITOR_SHARE_REWARD_CREDITS,
-        `Visitor Link Share reward (+${VISITOR_SHARE_REWARD_CREDITS} credits): visitor viewed ${trackResult.pagesCount} pages`,
+        dynamicReward,
+        `Visitor Link Share reward (+${dynamicReward} credits): visitor viewed ${trackResult.pagesCount} pages`,
         cleanVisitorId,
         {
           visitorId: cleanVisitorId,
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
       pagesCount: trackResult.pagesCount,
       qualified: trackResult.newlyQualified || trackResult.alreadyQualified,
       credited,
-      rewardAmount: credited ? VISITOR_SHARE_REWARD_CREDITS : 0,
+      rewardAmount: credited ? dynamicReward : 0,
     });
   } catch (error: any) {
     return NextResponse.json(

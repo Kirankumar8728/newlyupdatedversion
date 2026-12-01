@@ -54,26 +54,28 @@ export default function AdminModerationPage() {
         Mark Selected as Expired ({selectedIds.size})
       </button>
 
-      <table className="w-full border-collapse">
-        <thead>
-          <tr className="border-b">
-            <th><input type="checkbox" checked={selectedIds.size === groups.length && groups.length > 0} onChange={toggleSelectAll} /></th>
-            <th>Title</th>
-            <th>Platform</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((group: any) => (
-            <tr key={group.id} className="border-b">
-              <td><input type="checkbox" checked={selectedIds.has(group.id)} onChange={() => toggleSelectGroup(group.id)} /></td>
-              <td>{group.title}</td>
-              <td>{group.platform}</td>
-              <td>{group.isActive ? 'Active' : 'Expired'}</td>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="border-b">
+              <th><input type="checkbox" checked={selectedIds.size === groups.length && groups.length > 0} onChange={toggleSelectAll} /></th>
+              <th>Title</th>
+              <th>Platform</th>
+              <th>Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {groups.map((group: any) => (
+              <tr key={group.id} className="border-b">
+                <td><input type="checkbox" checked={selectedIds.has(group.id)} onChange={() => toggleSelectGroup(group.id)} /></td>
+                <td>{group.title}</td>
+                <td>{group.platform}</td>
+                <td>{group.isActive ? 'Active' : 'Expired'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -16,7 +16,6 @@ import {
   RefreshCw 
 } from 'lucide-react';
 import { 
-  AUTHORIZED_ADMIN_EMAIL, 
   DEFAULT_ADMIN_USERNAME, 
   getAdminCredentials,
   verifyAdminPrimaryCredentials,
@@ -67,14 +66,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     setLoginError(null);
     setActive2FAMethod('email_otp');
     try {
-      const targetEmail = usernameOrEmail.includes('@') ? usernameOrEmail : AUTHORIZED_ADMIN_EMAIL;
+      const targetEmail = usernameOrEmail.includes('@') ? usernameOrEmail : '';
       const otpRes = await requestAdminLoginOtp(targetEmail);
       if (otpRes.success) {
         if (otpRes.cooldownRemainingSeconds) {
           setLoginCooldown(otpRes.cooldownRemainingSeconds);
         }
         setEmailOtpCode('');
-        setResendNotice(otpRes.message || `6-digit code dispatched to ${AUTHORIZED_ADMIN_EMAIL}`);
+        setResendNotice(otpRes.message || '6-digit code dispatched to the configured administrator email.');
         setView('login_email_otp');
       } else {
         setLoginError(otpRes.message || 'Failed to dispatch verification email.');
@@ -87,7 +86,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   };
 
   // Forgot password state & rate limiting
-  const [resetEmail, setResetEmail] = useState(AUTHORIZED_ADMIN_EMAIL);
+  const [resetEmail, setResetEmail] = useState('');
   const [resetOtp, setResetOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -153,7 +152,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         // (calling it twice overwrites the first OTP and can hit rate limits!)
         if (res.otpDispatched) {
           setLoginCooldown(60);
-          setResendNotice(res.message || `6-digit verification code sent to ${AUTHORIZED_ADMIN_EMAIL}`);
+          setResendNotice(res.message || '6-digit verification code sent to the configured administrator email.');
           setView('login_email_otp');
           return;
         }
@@ -165,7 +164,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             if (otpRes.cooldownRemainingSeconds) {
               setLoginCooldown(otpRes.cooldownRemainingSeconds);
             }
-            setResendNotice(otpRes.message || `6-digit verification code sent to ${AUTHORIZED_ADMIN_EMAIL}`);
+            setResendNotice(otpRes.message || '6-digit verification code sent to the configured administrator email.');
             setView('login_email_otp');
           } else {
             setLoginError(otpRes.message);
@@ -195,7 +194,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     if (otpRes.success) {
       setEmailOtpCode('');
       setLoginCooldown(otpRes.cooldownRemainingSeconds || 60);
-      setResendNotice(`6-digit code sent to ${AUTHORIZED_ADMIN_EMAIL}`);
+      setResendNotice('6-digit code sent to the configured administrator email.');
       setTimeout(() => setResendNotice(null), 4000);
     } else {
       setOtpError(otpRes.message);
@@ -427,7 +426,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
                     {active2FAMethod === 'authenticator'
                       ? 'Enter the 6-digit code from your Google Authenticator app'
-                      : `A 6-digit code was sent to ${AUTHORIZED_ADMIN_EMAIL}`}
+                      : 'A 6-digit code was sent to the configured administrator email'}
                   </p>
                 </div>
               </div>
@@ -485,7 +484,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1.5">
                       {active2FAMethod === 'authenticator'
                         ? 'Open Google Authenticator on your phone to view the live 6-digit code.'
-                        : `Check your inbox at ${AUTHORIZED_ADMIN_EMAIL}. Code expires in 5 minutes.`}
+                        : 'Check your configured administrator inbox. Code expires in 5 minutes.'}
                     </p>
                   </div>
                 ) : (
@@ -674,7 +673,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     Enter Verification Code
                   </h2>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Dispatched to {resetEmail || AUTHORIZED_ADMIN_EMAIL} via Resend
+                    Dispatched to {resetEmail || 'the configured administrator email'}
                   </p>
                 </div>
               </div>

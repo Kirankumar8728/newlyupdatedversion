@@ -1,0 +1,996 @@
+{
+  "version": 3,
+  "pages404": true,
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    },
+    {
+      "source": "/reddit-groups",
+      "destination": "/reddit-communities",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/reddit-groups(?:/)?$"
+    },
+    {
+      "source": "/discord-groups",
+      "destination": "/discord-servers",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/discord-groups(?:/)?$"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/_next/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ],
+      "regex": "^/_next/static(?:/(.*))(?:/)?$"
+    },
+    {
+      "source": "/(images|icons|fonts)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ],
+      "regex": "^(?:/(images|icons|fonts))(?:/(.*))(?:/)?$"
+    },
+    {
+      "source": "/(llms.txt|llms-full.txt|robots.txt)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400"
+        }
+      ],
+      "regex": "^(?:/(llms.txt|llms-full.txt|robots.txt))(?:/)?$"
+    },
+    {
+      "source": "/:path*.xml",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400"
+        }
+      ],
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?\\.xml(?:/)?$"
+    },
+    {
+      "source": "/api/:path((?!avatar/|sitemap\\.xml).*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-cache, no-store, must-revalidate, max-age=0, s-maxage=0"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Surrogate-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Cloudflare-CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Accel-Expires",
+          "value": "0"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        },
+        {
+          "key": "Expires",
+          "value": "0"
+        }
+      ],
+      "regex": "^/api(?:/((?!avatar/|sitemap\\.xml).*))(?:/)?$"
+    },
+    {
+      "source": "/(admin|kiran8728|direct-pay|submit|submit-group)(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-cache, no-store, must-revalidate, max-age=0, s-maxage=0"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Surrogate-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Cloudflare-CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Accel-Expires",
+          "value": "0"
+        }
+      ],
+      "regex": "^(?:/(admin|kiran8728|direct-pay|submit|submit-group))(.*)(?:/)?$"
+    },
+    {
+      "source": "/((?!_next/static|_next/image|favicon.ico|api/avatar|image/|images/|icons/|fonts/).*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate, max-age=0, s-maxage=0"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Surrogate-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com https://*.google-analytics.com https://*.googletagmanager.com; frame-src 'self' https://accounts.google.com; frame-ancestors *"
+        }
+      ],
+      "regex": "^(?:/((?!_next/static|_next/image|favicon.ico|api/avatar|image/|images/|icons/|fonts/).*))(?:/)?$"
+    }
+  ],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [
+      {
+        "source": "/LLMS.TXT",
+        "destination": "/llms.txt",
+        "regex": "^/LLMS\\.TXT(?:/)?$"
+      },
+      {
+        "source": "/LLMS.txt",
+        "destination": "/llms.txt",
+        "regex": "^/LLMS\\.txt(?:/)?$"
+      },
+      {
+        "source": "/LLMS-FULL.TXT",
+        "destination": "/llms-full.txt",
+        "regex": "^/LLMS-FULL\\.TXT(?:/)?$"
+      },
+      {
+        "source": "/LLMS-full.txt",
+        "destination": "/llms-full.txt",
+        "regex": "^/LLMS-full\\.txt(?:/)?$"
+      }
+    ],
+    "fallback": []
+  },
+  "dynamicRoutes": [
+    {
+      "page": "/api/avatar/[id]",
+      "regex": "^/api/avatar/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/avatar/(?<nxtPid>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]",
+      "regex": "^/api/groups/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/bookmark",
+      "regex": "^/api/groups/([^/]+?)/bookmark(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/bookmark(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/comments",
+      "regex": "^/api/groups/([^/]+?)/comments(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/comments(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/join",
+      "regex": "^/api/groups/([^/]+?)/join(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/join(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/rank",
+      "regex": "^/api/groups/([^/]+?)/rank(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/rank(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/rate",
+      "regex": "^/api/groups/([^/]+?)/rate(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/rate(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/report",
+      "regex": "^/api/groups/([^/]+?)/report(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/report(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/share",
+      "regex": "^/api/groups/([^/]+?)/share(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/share(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/sticky",
+      "regex": "^/api/groups/([^/]+?)/sticky(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/sticky(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/tag",
+      "regex": "^/api/groups/([^/]+?)/tag(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/tag(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/tags",
+      "regex": "^/api/groups/([^/]+?)/tags(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/tags(?:/)?$"
+    },
+    {
+      "page": "/api/groups/[id]/upvote",
+      "regex": "^/api/groups/([^/]+?)/upvote(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/groups/(?<nxtPid>[^/]+?)/upvote(?:/)?$"
+    },
+    {
+      "page": "/blog/[slug]",
+      "regex": "^/blog/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/blog/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/bot/[slug]",
+      "regex": "^/bot/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/bot/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/bot/[slug]/join",
+      "regex": "^/bot/([^/]+?)/join(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/bot/(?<nxtPslug>[^/]+?)/join(?:/)?$"
+    },
+    {
+      "page": "/bot/[slug]/rules",
+      "regex": "^/bot/([^/]+?)/rules(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/bot/(?<nxtPslug>[^/]+?)/rules(?:/)?$"
+    },
+    {
+      "page": "/categories/[slug]",
+      "regex": "^/categories/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/categories/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/category/[slug]",
+      "regex": "^/category/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/category/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/community/[slug]",
+      "regex": "^/community/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/community/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/community/[slug]/join",
+      "regex": "^/community/([^/]+?)/join(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/community/(?<nxtPslug>[^/]+?)/join(?:/)?$"
+    },
+    {
+      "page": "/community/[slug]/rules",
+      "regex": "^/community/([^/]+?)/rules(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/community/(?<nxtPslug>[^/]+?)/rules(?:/)?$"
+    },
+    {
+      "page": "/countries/[slug]",
+      "regex": "^/countries/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/countries/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/country/[slug]",
+      "regex": "^/country/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/country/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/explore/[combination]",
+      "regex": "^/explore/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPcombination": "nxtPcombination"
+      },
+      "namedRegex": "^/explore/(?<nxtPcombination>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/go/[code]",
+      "regex": "^/go/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPcode": "nxtPcode"
+      },
+      "namedRegex": "^/go/(?<nxtPcode>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/group/[slug]",
+      "regex": "^/group/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/group/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/group/[slug]/join",
+      "regex": "^/group/([^/]+?)/join(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/group/(?<nxtPslug>[^/]+?)/join(?:/)?$"
+    },
+    {
+      "page": "/group/[slug]/rules",
+      "regex": "^/group/([^/]+?)/rules(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/group/(?<nxtPslug>[^/]+?)/rules(?:/)?$"
+    },
+    {
+      "page": "/image/[...path]",
+      "regex": "^/image/(.+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPpath": "nxtPpath"
+      },
+      "namedRegex": "^/image/(?<nxtPpath>.+?)(?:/)?$"
+    },
+    {
+      "page": "/images/[...path]",
+      "regex": "^/images/(.+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPpath": "nxtPpath"
+      },
+      "namedRegex": "^/images/(?<nxtPpath>.+?)(?:/)?$"
+    },
+    {
+      "page": "/join/[slug]",
+      "regex": "^/join/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/join/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/language/[slug]",
+      "regex": "^/language/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/language/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/languages/[slug]",
+      "regex": "^/languages/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/languages/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/region/[slug]",
+      "regex": "^/region/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/region/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/rules/[slug]",
+      "regex": "^/rules/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/rules/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/server/[slug]",
+      "regex": "^/server/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/server/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/server/[slug]/join",
+      "regex": "^/server/([^/]+?)/join(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/server/(?<nxtPslug>[^/]+?)/join(?:/)?$"
+    },
+    {
+      "page": "/server/[slug]/rules",
+      "regex": "^/server/([^/]+?)/rules(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/server/(?<nxtPslug>[^/]+?)/rules(?:/)?$"
+    },
+    {
+      "page": "/sitemaps/groups/sitemap/[__metadata_id__]",
+      "regex": "^/sitemaps/groups/sitemap/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtP__metadata_id__": "nxtP__metadata_id__"
+      },
+      "namedRegex": "^/sitemaps/groups/sitemap/(?<nxtP__metadata_id__>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/tag/[slug]",
+      "regex": "^/tag/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/tag/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/tags/[slug]",
+      "regex": "^/tags/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/tags/(?<nxtPslug>[^/]+?)(?:/)?$"
+    }
+  ],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/about",
+      "regex": "^/about(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/about(?:/)?$"
+    },
+    {
+      "page": "/active24hours",
+      "regex": "^/active24hours(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/active24hours(?:/)?$"
+    },
+    {
+      "page": "/active7days",
+      "regex": "^/active7days(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/active7days(?:/)?$"
+    },
+    {
+      "page": "/ad",
+      "regex": "^/ad(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/ad(?:/)?$"
+    },
+    {
+      "page": "/admin",
+      "regex": "^/admin(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin(?:/)?$"
+    },
+    {
+      "page": "/admin/backup",
+      "regex": "^/admin/backup(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/backup(?:/)?$"
+    },
+    {
+      "page": "/admin/moderation",
+      "regex": "^/admin/moderation(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/moderation(?:/)?$"
+    },
+    {
+      "page": "/admin/settings",
+      "regex": "^/admin/settings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/settings(?:/)?$"
+    },
+    {
+      "page": "/ads.txt",
+      "regex": "^/ads\\.txt(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/ads\\.txt(?:/)?$"
+    },
+    {
+      "page": "/adult-groups",
+      "regex": "^/adult\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/adult\\-groups(?:/)?$"
+    },
+    {
+      "page": "/auth/callback",
+      "regex": "^/auth/callback(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/auth/callback(?:/)?$"
+    },
+    {
+      "page": "/blog",
+      "regex": "^/blog(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/blog(?:/)?$"
+    },
+    {
+      "page": "/bot",
+      "regex": "^/bot(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/bot(?:/)?$"
+    },
+    {
+      "page": "/categories",
+      "regex": "^/categories(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/categories(?:/)?$"
+    },
+    {
+      "page": "/category",
+      "regex": "^/category(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/category(?:/)?$"
+    },
+    {
+      "page": "/community",
+      "regex": "^/community(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/community(?:/)?$"
+    },
+    {
+      "page": "/contact",
+      "regex": "^/contact(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/contact(?:/)?$"
+    },
+    {
+      "page": "/countries",
+      "regex": "^/countries(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/countries(?:/)?$"
+    },
+    {
+      "page": "/country",
+      "regex": "^/country(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/country(?:/)?$"
+    },
+    {
+      "page": "/dashboard",
+      "regex": "^/dashboard(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard(?:/)?$"
+    },
+    {
+      "page": "/direct-pay",
+      "regex": "^/direct\\-pay(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/direct\\-pay(?:/)?$"
+    },
+    {
+      "page": "/direct-promoted-groups",
+      "regex": "^/direct\\-promoted\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/direct\\-promoted\\-groups(?:/)?$"
+    },
+    {
+      "page": "/discord-groups",
+      "regex": "^/discord\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/discord\\-groups(?:/)?$"
+    },
+    {
+      "page": "/discord-servers",
+      "regex": "^/discord\\-servers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/discord\\-servers(?:/)?$"
+    },
+    {
+      "page": "/dmca",
+      "regex": "^/dmca(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dmca(?:/)?$"
+    },
+    {
+      "page": "/editorial-standards",
+      "regex": "^/editorial\\-standards(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/editorial\\-standards(?:/)?$"
+    },
+    {
+      "page": "/explore",
+      "regex": "^/explore(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/explore(?:/)?$"
+    },
+    {
+      "page": "/facebook-groups",
+      "regex": "^/facebook\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/facebook\\-groups(?:/)?$"
+    },
+    {
+      "page": "/group",
+      "regex": "^/group(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/group(?:/)?$"
+    },
+    {
+      "page": "/guidelines",
+      "regex": "^/guidelines(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/guidelines(?:/)?$"
+    },
+    {
+      "page": "/instagram-groups",
+      "regex": "^/instagram\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/instagram\\-groups(?:/)?$"
+    },
+    {
+      "page": "/join",
+      "regex": "^/join(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/join(?:/)?$"
+    },
+    {
+      "page": "/kiran8728",
+      "regex": "^/kiran8728(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kiran8728(?:/)?$"
+    },
+    {
+      "page": "/language",
+      "regex": "^/language(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/language(?:/)?$"
+    },
+    {
+      "page": "/languages",
+      "regex": "^/languages(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/languages(?:/)?$"
+    },
+    {
+      "page": "/leaderboard",
+      "regex": "^/leaderboard(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/leaderboard(?:/)?$"
+    },
+    {
+      "page": "/llms-full.txt",
+      "regex": "^/llms\\-full\\.txt(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/llms\\-full\\.txt(?:/)?$"
+    },
+    {
+      "page": "/llms.txt",
+      "regex": "^/llms\\.txt(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/llms\\.txt(?:/)?$"
+    },
+    {
+      "page": "/manifest.webmanifest",
+      "regex": "^/manifest\\.webmanifest(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manifest\\.webmanifest(?:/)?$"
+    },
+    {
+      "page": "/privacy",
+      "regex": "^/privacy(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/privacy(?:/)?$"
+    },
+    {
+      "page": "/promote",
+      "regex": "^/promote(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/promote(?:/)?$"
+    },
+    {
+      "page": "/reddit-communities",
+      "regex": "^/reddit\\-communities(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/reddit\\-communities(?:/)?$"
+    },
+    {
+      "page": "/reddit-groups",
+      "regex": "^/reddit\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/reddit\\-groups(?:/)?$"
+    },
+    {
+      "page": "/region",
+      "regex": "^/region(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/region(?:/)?$"
+    },
+    {
+      "page": "/report",
+      "regex": "^/report(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/report(?:/)?$"
+    },
+    {
+      "page": "/robots.txt",
+      "regex": "^/robots\\.txt(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/robots\\.txt(?:/)?$"
+    },
+    {
+      "page": "/rules",
+      "regex": "^/rules(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/rules(?:/)?$"
+    },
+    {
+      "page": "/safety",
+      "regex": "^/safety(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/safety(?:/)?$"
+    },
+    {
+      "page": "/search",
+      "regex": "^/search(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/search(?:/)?$"
+    },
+    {
+      "page": "/server",
+      "regex": "^/server(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/server(?:/)?$"
+    },
+    {
+      "page": "/signal-groups",
+      "regex": "^/signal\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/signal\\-groups(?:/)?$"
+    },
+    {
+      "page": "/sitemap-categories.xml",
+      "regex": "^/sitemap\\-categories\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-categories\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-countries.xml",
+      "regex": "^/sitemap\\-countries\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-countries\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-explore.xml",
+      "regex": "^/sitemap\\-explore\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-explore\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-groups.xml",
+      "regex": "^/sitemap\\-groups\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-groups\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-index.xml",
+      "regex": "^/sitemap\\-index\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-index\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-languages.xml",
+      "regex": "^/sitemap\\-languages\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-languages\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-platforms.xml",
+      "regex": "^/sitemap\\-platforms\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-platforms\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-static.xml",
+      "regex": "^/sitemap\\-static\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-static\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap-tags.xml",
+      "regex": "^/sitemap\\-tags\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\-tags\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemap.xml",
+      "regex": "^/sitemap\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemaps/categories/sitemap.xml",
+      "regex": "^/sitemaps/categories/sitemap\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemaps/categories/sitemap\\.xml(?:/)?$"
+    },
+    {
+      "page": "/sitemaps/core/sitemap.xml",
+      "regex": "^/sitemaps/core/sitemap\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemaps/core/sitemap\\.xml(?:/)?$"
+    },
+    {
+      "page": "/snapchat-groups",
+      "regex": "^/snapchat\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/snapchat\\-groups(?:/)?$"
+    },
+    {
+      "page": "/submit",
+      "regex": "^/submit(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/submit(?:/)?$"
+    },
+    {
+      "page": "/submit-group",
+      "regex": "^/submit\\-group(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/submit\\-group(?:/)?$"
+    },
+    {
+      "page": "/tag",
+      "regex": "^/tag(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/tag(?:/)?$"
+    },
+    {
+      "page": "/tags",
+      "regex": "^/tags(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/tags(?:/)?$"
+    },
+    {
+      "page": "/telegram-channels",
+      "regex": "^/telegram\\-channels(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/telegram\\-channels(?:/)?$"
+    },
+    {
+      "page": "/telegram-groups",
+      "regex": "^/telegram\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/telegram\\-groups(?:/)?$"
+    },
+    {
+      "page": "/terms",
+      "regex": "^/terms(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/terms(?:/)?$"
+    },
+    {
+      "page": "/verification",
+      "regex": "^/verification(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/verification(?:/)?$"
+    },
+    {
+      "page": "/whatsapp-groups",
+      "regex": "^/whatsapp\\-groups(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/whatsapp\\-groups(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSuffix": ".prefetch.rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments"
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  }
+}

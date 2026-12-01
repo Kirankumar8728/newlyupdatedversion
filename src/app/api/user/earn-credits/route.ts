@@ -5,6 +5,7 @@ import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
 import {
   EARN_TASK_CONFIGS,
   EarnTaskType,
+  getEarnTaskConfig,
   hasUserClaimedTask,
   recordTaskClaimed,
   getUserTaskClaimStatus,
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     }
 
     const typedTask = taskType as EarnTaskType;
-    const config = EARN_TASK_CONFIGS[typedTask];
+    const config = getEarnTaskConfig(typedTask);
 
     // Enforce strict server-side deduplication (disk + MySQL) so rewards NEVER recur on re-login
     const alreadyClaimed = await hasUserClaimedTask(auth.userId, typedTask);

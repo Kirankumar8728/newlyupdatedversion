@@ -62,9 +62,7 @@ export const PushSubscriberBackupUtility: React.FC<PushSubscriberBackupUtilityPr
     const userToken = getStoredSessionToken();
     const token = adminToken || userToken || '';
 
-    const headers: Record<string, string> = {
-      'x-admin-key': 'kiran8728',
-    };
+    const headers: Record<string, string> = {};
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
       headers['x-admin-token'] = token;

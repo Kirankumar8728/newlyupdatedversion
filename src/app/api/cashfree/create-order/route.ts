@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getGroupById } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getDynamicBoostPlanById } from '@/src/lib/economy-settings';
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Group not found.' }, { status: 404 });
     }
 
-    const plan = getBoostPlanById(planId);
+    const plan = getDynamicBoostPlanById(planId);
     if (!plan) {
       return NextResponse.json({ error: 'Invalid promotion plan selected.' }, { status: 404 });
     }

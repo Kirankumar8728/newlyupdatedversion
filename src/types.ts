@@ -19,7 +19,7 @@ export interface GroupComment {
   groupId: string;
   name: string;
   email: string;
-  maskedEmail: string; // e.g. "kirxxxx28@gmail.com"
+  maskedEmail: string; // e.g. "admxxxxin@example.com"
   comment: string;
   createdAt: string;
 }

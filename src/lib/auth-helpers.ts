@@ -41,16 +41,16 @@ export async function resolveAuthContext(req: NextRequest): Promise<Authenticate
   // 2. Second, check if caller is an authorized administrator
   const adminCheck = requireAdmin(req);
   if (adminCheck.authorized) {
-    const adminEmail = (process.env.ADMIN_EMAIL || 'kirankumar8728@gmail.com').trim().toLowerCase();
-    let adminUser = await getUserByEmail(adminEmail);
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    let adminUser = adminEmail ? await getUserByEmail(adminEmail) : null;
     if (!adminUser) {
       adminUser = await getUserById('usr_admin_1790520435899');
     }
     if (!adminUser) {
       adminUser = {
         id: 'usr_admin_1790520435899',
-        email: adminEmail,
-        displayName: 'Kiran Kumar (Admin)',
+        email: adminEmail || 'admin@internal.local',
+        displayName: 'Master Administrator',
         role: 'admin',
         credits: 1000,
         creditsBalance: 1000,
@@ -72,7 +72,7 @@ export async function resolveAuthContext(req: NextRequest): Promise<Authenticate
       isAdmin: true,
       userId: adminUser.id,
       user: adminUser,
-      adminEmail,
+      adminEmail: adminEmail || undefined,
     };
   }
 

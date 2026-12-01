@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, getPortalAdminConfig } from '@/src/lib/admin-auth';
+import { maskEmail } from '@/src/utils/moderation';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
     {
       authenticated: true,
       portal: auth.portal,
-      adminEmail: portalCfg.email,
+      adminEmail: portalCfg.email ? maskEmail(portalCfg.email) : undefined,
       adminUsername: portalCfg.username,
     },
     { headers }

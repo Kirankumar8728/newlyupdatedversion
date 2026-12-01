@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
         message:
           dispatchMsg ||
           (twoFactorMethod === 'email_otp'
-            ? `Primary credentials verified. A 6-digit verification code has been sent to ${portalCfg.email}.`
+            ? 'Primary credentials verified. A 6-digit verification code has been sent to the configured administrator email.'
             : 'Primary credentials verified. Please enter 2FA verification code.'),
       },
       { headers: NO_CACHE_HEADERS }

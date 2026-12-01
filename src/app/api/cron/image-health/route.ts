@@ -26,11 +26,6 @@ function verifyCronOrAdminAuth(req: NextRequest, authContext: any): boolean {
     return true;
   }
 
-  // 3. In development preview allow triggering for verification
-  if (process.env.NODE_ENV === 'development') {
-    return true;
-  }
-
   return false;
 }
 

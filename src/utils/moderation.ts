@@ -2,7 +2,7 @@
  * Moderation and Restricted Keywords Safety Engine
  * Handles Zero-Tolerance Restricted Keywords (e.g., "Child porn", CSAM, etc.)
  * for Comments, Group Submissions, and Admin Custom Restrictions,
- * as well as Privacy Email Masking (e.g., kirankumar8728@gmail.com -> kirxxxx28@gmail.com).
+ * as well as Privacy Email Masking (e.g., alex.smith99@example.com -> alexxxx99@example.com).
  */
 
 export const DEFAULT_RESTRICTED_KEYWORDS: string[] = [
@@ -30,7 +30,7 @@ const RESTRICTED_STORAGE_KEY = 'nexus_restricted_keywords';
 
 /**
  * Masks an email address for public display.
- * Example: kirankumar8728@gmail.com -> kirxxxx28@gmail.com
+ * Example: alex.smith99@example.com -> alexxxx99@example.com
  * Example: user@example.com -> usexxxxer@example.com
  */
 export function maskEmail(email: string): string {

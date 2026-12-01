@@ -167,3 +167,90 @@ export function validateFileExtension(
   return allowedExtensions.some(ext => lower.endsWith(ext.toLowerCase()));
 }
 
+/**
+ * Validates that a URL is a safe, public HTTP(S) URL (blocks loopback, private/RFC1918,
+ * link-local metadata endpoints like 169.254.169.254, and non-HTTP schemes).
+ */
+export function isSafeExternalHttpUrl(inputUrl: string): boolean {
+  if (!inputUrl || typeof inputUrl !== 'string') return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(inputUrl.trim());
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+
+  // Block localhost & internal pseudo-TLDs
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.arpa')
+  ) {
+    return false;
+  }
+
+  // Block IPv6 private/loopback/link-local/mapped ranges
+  if (host.includes(':')) {
+    if (
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:') ||
+      host.startsWith('::ffff:')
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  // Block integer/hex/octal obfuscated IP hostnames
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    return false;
+  }
+
+  // Block raw IPv4 private/reserved addresses
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const octets = ipv4Match.slice(1).map(Number);
+    if (octets.some(o => Number.isNaN(o) || o < 0 || o > 255)) {
+      return false;
+    }
+    const [a, b] = octets;
+    if (
+      a === 0 || // 0.0.0.0/8
+      a === 10 || // 10.0.0.0/8
+      a === 127 || // 127.0.0.0/8 loopback
+      (a === 169 && b === 254) || // link-local / cloud metadata
+      (a === 172 && b >= 16 && b <= 31) || // RFC1918
+      (a === 192 && b === 168) || // RFC1918
+      (a === 100 && b >= 64 && b <= 127) || // CGNAT
+      a >= 224 // multicast / reserved
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  // Must be a multi-label public domain name
+  if (!host.includes('.')) {
+    return false;
+  }
+
+  return true;
+}
+
+

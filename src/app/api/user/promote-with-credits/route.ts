@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { recordCreditTransaction } from '@/src/lib/user-dal';
 import { getGroupById, updateGroup } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getDynamicBoostPlanById } from '@/src/lib/economy-settings';
 import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Group ID and Boost Plan ID are required.' }, { status: 400 });
     }
 
-    const plan = getBoostPlanById(planId);
+    const plan = getDynamicBoostPlanById(planId);
     if (!plan) {
       return NextResponse.json({ success: false, error: 'Invalid boost plan selected.' }, { status: 400 });
     }
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     // Any authenticated user can promote owned, searched, or saved communities using their earned/purchased credits.
     // Strict server-side balance verification is enforced atomically inside recordCreditTransaction before debit.
-    const creditCost = plan.price;
+    const creditCost = plan.creditCost ?? plan.price;
     const ledgerResult = await recordCreditTransaction(
       auth.userId,
       'PROMOTION_SPEND',

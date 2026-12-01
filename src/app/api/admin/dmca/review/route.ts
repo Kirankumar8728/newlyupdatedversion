@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Valid groupId and action (approve or reject) are required.' }, { status: 400, headers: REALTIME_NO_CACHE_HEADERS });
     }
 
-    const group = await getGroupByIdOrSlug(groupId);
+    const group = await getGroupByIdOrSlug(groupId, { includePrivateFields: true });
     if (!group) {
       return NextResponse.json({ success: false, error: 'Group not found.' }, { status: 404, headers: REALTIME_NO_CACHE_HEADERS });
     }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { sanitizeBlogHtml } from '../lib/blog-seo';
 import {
   FileText,
   Plus,
@@ -1061,7 +1062,7 @@ export const AdminBlogManager: React.FC = () => {
   ).trim();
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-neutral-50/40 dark:bg-neutral-950">
+    <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 bg-neutral-50/40 dark:bg-neutral-950">
       {/* Feedback Notice Banner */}
       {notice && (
         <div
@@ -2437,7 +2438,7 @@ export const AdminBlogManager: React.FC = () => {
                       )}
                       <div
                         className="text-sm sm:text-base leading-relaxed space-y-4 [&_h2]:text-xl [&_h2]:font-extrabold [&_h2]:pt-4 [&_h3]:text-lg [&_h3]:font-bold [&_h3]:pt-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border [&_blockquote]:border-neutral-200 dark:[&_blockquote]:border-neutral-800 [&_blockquote]:rounded-xl [&_blockquote]:p-4 [&_blockquote]:italic [&_a]:text-indigo-600 dark:[&_a]:text-indigo-400 [&_a]:underline [&_img]:rounded-xl [&_img]:my-4 [&_figcaption]:text-xs [&_figcaption]:text-neutral-500"
-                        dangerouslySetInnerHTML={{ __html: content }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeBlogHtml(content) }}
                       />
                     </article>
                   )}

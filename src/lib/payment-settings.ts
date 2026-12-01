@@ -8,6 +8,11 @@ export interface PaymentSettings {
   whatsappNumber: string;
   paymentInstructions: string;
   enabledMethods: string[];
+  currencyCode: string;
+  currencySymbol: string;
+  enableManualUpi: boolean;
+  enableCreditsCheckout: boolean;
+  enableCashfreeGateway: boolean;
   updatedAt: string;
 }
 
@@ -21,6 +26,11 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   whatsappNumber: '+918328208263',
   paymentInstructions: 'Scan QR or pay via GPay, PhonePe, Paytm, or BHIM, then send your payment receipt on WhatsApp for instant activation.',
   enabledMethods: ['UPI QR Code', 'Direct UPI ID', 'GPay / PhonePe / Paytm / BHIM'],
+  currencyCode: 'INR',
+  currencySymbol: '₹',
+  enableManualUpi: true,
+  enableCreditsCheckout: true,
+  enableCashfreeGateway: true,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -62,6 +72,21 @@ export function getPaymentSettings(): PaymentSettings {
         enabledMethods: Array.isArray(parsed.enabledMethods) && parsed.enabledMethods.length > 0
           ? parsed.enabledMethods.map((m: unknown) => String(m).trim()).filter(Boolean)
           : DEFAULT_PAYMENT_SETTINGS.enabledMethods,
+        currencyCode: typeof parsed.currencyCode === 'string' && parsed.currencyCode.trim()
+          ? parsed.currencyCode.trim().toUpperCase().slice(0, 6)
+          : DEFAULT_PAYMENT_SETTINGS.currencyCode,
+        currencySymbol: typeof parsed.currencySymbol === 'string' && parsed.currencySymbol.trim()
+          ? parsed.currencySymbol.trim().slice(0, 4)
+          : DEFAULT_PAYMENT_SETTINGS.currencySymbol,
+        enableManualUpi: typeof parsed.enableManualUpi === 'boolean'
+          ? parsed.enableManualUpi
+          : DEFAULT_PAYMENT_SETTINGS.enableManualUpi,
+        enableCreditsCheckout: typeof parsed.enableCreditsCheckout === 'boolean'
+          ? parsed.enableCreditsCheckout
+          : DEFAULT_PAYMENT_SETTINGS.enableCreditsCheckout,
+        enableCashfreeGateway: typeof parsed.enableCashfreeGateway === 'boolean'
+          ? parsed.enableCashfreeGateway
+          : DEFAULT_PAYMENT_SETTINGS.enableCashfreeGateway,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       };
     }
@@ -92,6 +117,21 @@ export function updatePaymentSettings(partial: Partial<PaymentSettings>): Paymen
     enabledMethods: Array.isArray(partial.enabledMethods)
       ? partial.enabledMethods.map(m => String(m).trim().slice(0, 60)).filter(Boolean).slice(0, 8)
       : current.enabledMethods,
+    currencyCode: partial.currencyCode !== undefined
+      ? String(partial.currencyCode).trim().toUpperCase().slice(0, 6) || DEFAULT_PAYMENT_SETTINGS.currencyCode
+      : current.currencyCode,
+    currencySymbol: partial.currencySymbol !== undefined
+      ? String(partial.currencySymbol).trim().slice(0, 4) || DEFAULT_PAYMENT_SETTINGS.currencySymbol
+      : current.currencySymbol,
+    enableManualUpi: typeof partial.enableManualUpi === 'boolean'
+      ? partial.enableManualUpi
+      : current.enableManualUpi,
+    enableCreditsCheckout: typeof partial.enableCreditsCheckout === 'boolean'
+      ? partial.enableCreditsCheckout
+      : current.enableCreditsCheckout,
+    enableCashfreeGateway: typeof partial.enableCashfreeGateway === 'boolean'
+      ? partial.enableCashfreeGateway
+      : current.enableCashfreeGateway,
     updatedAt: new Date().toISOString(),
   };
 
@@ -99,7 +139,9 @@ export function updatePaymentSettings(partial: Partial<PaymentSettings>): Paymen
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(PAYMENT_SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf-8');
+    const tempFile = `${PAYMENT_SETTINGS_FILE}.tmp.${Date.now()}`;
+    fs.writeFileSync(tempFile, JSON.stringify(next, null, 2), 'utf-8');
+    fs.renameSync(tempFile, PAYMENT_SETTINGS_FILE);
   } catch (err) {
     console.error('[payment-settings] Failed to save settings:', err);
     throw new Error('Could not persist payment settings to disk');

@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { computeImageHash, isKnownAdultImageHash } from './image-hash-db';
 import { uploadToR2 } from './r2';
+import { isSafeExternalHttpUrl } from './security';
 
 export interface ProcessedImageResult {
   success: boolean;
@@ -47,6 +48,9 @@ export async function processAndStoreImageLocally(
         }
         inputBuffer = Buffer.from(base64Data, 'base64');
       } else {
+        if (!isSafeExternalHttpUrl(cleanUrl)) {
+          return { success: false, error: 'Rejected unsafe or non-public image URL' };
+        }
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
 

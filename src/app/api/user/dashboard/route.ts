@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { getUserById, getUserByEmail, getUserLedger, getUserClaims, roundCredits } from '@/src/lib/user-dal';
 import { getPool } from '@/src/lib/db';
-import { parseMysqlGroupRow } from '@/src/lib/groups-dal';
+import { parseMysqlGroupRow, sanitizeGroupForPublic } from '@/src/lib/groups-dal';
 import { getGroupsDatabase } from '@/src/lib/groups-store';
 import { getUserTaskClaimStatus, getVisitorShareStats } from '@/src/lib/earn-tasks-store';
+import { getEconomySettings } from '@/src/lib/economy-settings';
 import { Group } from '@/src/types';
 
 export const dynamic = 'force-dynamic';
@@ -40,16 +41,18 @@ export async function GET(req: NextRequest) {
     ]);
 
     const visitorShareStats = getVisitorShareStats(effectiveUserId);
+    const economy = getEconomySettings();
 
     if (!user) {
+      const defaultSignupCredits = economy.rewards.signupBonus;
       user = {
         id: effectiveUserId,
         email: auth.adminEmail || '',
         displayName: auth.isAdmin ? 'Admin User' : 'Community Member',
         role: auth.isAdmin ? 'admin' : 'user',
-        credits: 50,
-        creditsBalance: 50,
-        totalCreditsEarned: 50,
+        credits: defaultSignupCredits,
+        creditsBalance: defaultSignupCredits,
+        totalCreditsEarned: defaultSignupCredits,
         totalCreditsSpent: 0,
         referralCode: `ref_${effectiveUserId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
         reputationScore: 10,
@@ -105,10 +108,16 @@ export async function GET(req: NextRequest) {
       claims,
       taskClaimStatus,
       visitorShareStats,
+      economy,
+      rewardSettings: economy.rewards,
+      pointsPackages: economy.pointsPackages,
+      customPoints: economy.customPoints,
+      boostPlans: economy.boostPlans,
+      paymentSettings: economy.payment,
       promoVerifications: [],
       trackingLink: { code: user?.referralCode || '', clicks: visitorShareStats.totalClicks },
-      myCommunities,
-      activePromotions,
+      myCommunities: myCommunities.map(g => sanitizeGroupForPublic(g, { isAdmin: auth.isAdmin })),
+      activePromotions: activePromotions.map(g => sanitizeGroupForPublic(g, { isAdmin: auth.isAdmin })),
       stats: {
         balance: creditsBalance,
         totalEarned,

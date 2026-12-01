@@ -135,7 +135,7 @@ export const AdminCommentsManager: React.FC = () => {
               </span>
             </h3>
             <p className="text-xs text-indigo-800/90 dark:text-indigo-300/90 mt-1 max-w-2xl leading-relaxed">
-              Review, search, and delete inappropriate user comments across all community pages. Real emails are accessible to administrators, while public viewers only see masked emails (e.g. <code>kirxxxx28@gmail.com</code>).
+              Review, search, and delete inappropriate user comments across all community pages. Commenter email addresses are masked for privacy (e.g. <code>alxxxx99@example.com</code>).
             </p>
           </div>
         </div>
@@ -287,9 +287,8 @@ export const AdminCommentsManager: React.FC = () => {
 
                   <div className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-400">
                     <Mail className="w-3.5 h-3.5 text-neutral-400" />
-                    <span className="font-mono text-[11px]">{item.email}</span>
-                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-normal">
-                      (Public shows: {item.maskedEmail || maskEmail(item.email)})
+                    <span className="font-mono text-[11px]">
+                      {item.maskedEmail || (item.email ? maskEmail(item.email) : 'Hidden for privacy')}
                     </span>
                   </div>
                 </div>

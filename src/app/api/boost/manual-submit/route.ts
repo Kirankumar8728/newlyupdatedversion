@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getGroupById } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getDynamicBoostPlanById } from '@/src/lib/economy-settings';
 import { addManualPromotion } from '@/src/lib/promotions-store';
 import { ManualPromotionRequest } from '@/src/types';
 import { getGroupUrlPath } from '@/src/utils/helpers';
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Group not found' }, { status: 404 });
     }
 
-    const plan = planId ? getBoostPlanById(planId) : null;
+    const plan = planId ? getDynamicBoostPlanById(planId) : null;
     const amount = plan ? plan.price : Number(customAmount || 99);
     const durationLabel = plan ? plan.durationLabel : (customDurationLabel || 'Custom');
     const durationMinutes = plan ? plan.durationMinutes : 60;
@@ -91,6 +91,7 @@ export async function POST(req: NextRequest) {
       hour12: true
     });
 
+    const currencySym = paymentSettings.currencySymbol || '₹';
     // Build the WhatsApp direct message text sharing our website group page URL
     const waText = 
 `🚀 *GroupLinks Promotion Payment Submitted*
@@ -98,13 +99,13 @@ export async function POST(req: NextRequest) {
 📌 *Group Title:* ${group.title}
 🔗 *Website Listing URL:* ${websiteGroupUrl}
 👤 *Person Name:* ${personName.trim()}
-💰 *Payment Amount:* ₹${amount}
+💰 *Payment Amount:* ${currencySym}${amount}
 💳 *Payment Method:* ${paymentMethodLabel}
 ⏱️ *Promoted Period:* ${durationLabel} (${planName})
 📅 *Payment Time:* ${formattedDate}
 ${utrNumber && utrNumber.trim() ? `🔢 *UTR / Ref No:* ${utrNumber.trim()}\n` : ''}🆔 *Request Ref:* #${promoId}
 
-I have initiated/completed the payment of ₹${amount} via ${paymentMethodLabel} (${upiId}). Please verify and activate my group boost!`;
+I have initiated/completed the payment of ${currencySym}${amount} via ${paymentMethodLabel} (${upiId}). Please verify and activate my group boost!`;
 
     const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(waText)}`;
 

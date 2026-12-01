@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGroupById, updateGroup, getGroups } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getGroupById, updateGroup, getGroups, sanitizeGroupForPublic } from '@/src/lib/groups-dal';
+import { getDynamicBoostPlanById } from '@/src/lib/economy-settings';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
 
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Authoritative plan catalog lookup - do not trust client pricing
-    const plan = getBoostPlanById(planId);
+    const plan = getDynamicBoostPlanById(planId);
     if (!plan) {
       return NextResponse.json(
         { success: false, error: 'Invalid boost plan specified.' },
@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
       success: true,
       orderId,
       plan,
-      group: updatedGroup || group,
+      group: sanitizeGroupForPublic((updatedGroup || group) as any, { isAdmin: auth.isAdmin }),
       stickyUntil: newExpiry,
       message: `Congratulations! ${group.title} has been successfully promoted for ${plan.durationLabel} and pinned to the top.`,
     });

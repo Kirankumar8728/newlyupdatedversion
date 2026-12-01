@@ -18,6 +18,7 @@ import {
 import { getGroupsDatabase, updateGroup } from './groups-store';
 import { maskEmail } from '@/src/utils/moderation';
 import { loadUsersFromDisk, saveUsersToDisk } from './user-persistence';
+import { DEFAULT_REWARD_SETTINGS, getFullRewardSettings, updateEconomySettings } from './economy-settings';
 
 // Precision rounding helper to prevent binary floating-point inaccuracy
 export function roundCredits(val: number): number {
@@ -85,14 +86,7 @@ if (!globalForUsers.nexusReferralSettings) {
   };
 }
 if (!globalForUsers.nexusRewardSettings) {
-  globalForUsers.nexusRewardSettings = {
-    signupBonus: 5,
-    upvoteReward: 1,
-    shareReward: 1,
-    ratingReward: 1,
-    commentReward: 1,
-    referralReward: 5,
-  };
+  globalForUsers.nexusRewardSettings = { ...DEFAULT_REWARD_SETTINGS };
 }
 
 function initializeFromDisk() {
@@ -646,41 +640,43 @@ export function recordCreditTransaction(
 // ----------------------------------------------------
 
 export function getReferralProgramSettings(): ReferralProgramSettings {
-  return globalForUsers.nexusReferralSettings || {
-    rewardPerValidVisitor: 0.01,
-    isEnabled: true,
-    dailyCapPerReferrer: 500,
-    monthlyCapPerReferrer: 10000,
+  const rewards = getFullRewardSettings();
+  return {
+    rewardPerValidVisitor: rewards.referralValidVisitorReward,
+    isEnabled: rewards.referralProgramEnabled,
+    dailyCapPerReferrer: rewards.referralDailyCap,
+    monthlyCapPerReferrer: rewards.referralMonthlyCap,
   };
 }
 
 export function updateReferralProgramSettings(settings: Partial<ReferralProgramSettings>): ReferralProgramSettings {
+  const updated = updateEconomySettings({
+    rewards: {
+      referralValidVisitorReward: settings.rewardPerValidVisitor,
+      referralProgramEnabled: settings.isEnabled,
+      referralDailyCap: settings.dailyCapPerReferrer,
+      referralMonthlyCap: settings.monthlyCapPerReferrer,
+    },
+  }).rewards;
   globalForUsers.nexusReferralSettings = {
-    ...getReferralProgramSettings(),
-    ...settings,
+    rewardPerValidVisitor: updated.referralValidVisitorReward,
+    isEnabled: updated.referralProgramEnabled,
+    dailyCapPerReferrer: updated.referralDailyCap,
+    monthlyCapPerReferrer: updated.referralMonthlyCap,
   };
   scheduleDiskSave();
   return globalForUsers.nexusReferralSettings;
 }
 
 export function getPlatformRewardSettings(): PlatformRewardSettings {
-  return globalForUsers.nexusRewardSettings || {
-    signupBonus: 5,
-    upvoteReward: 1,
-    shareReward: 1,
-    ratingReward: 1,
-    commentReward: 1,
-    referralReward: 5,
-  };
+  return getFullRewardSettings();
 }
 
 export function updatePlatformRewardSettings(settings: Partial<PlatformRewardSettings>): PlatformRewardSettings {
-  globalForUsers.nexusRewardSettings = {
-    ...getPlatformRewardSettings(),
-    ...settings,
-  };
+  const updated = updateEconomySettings({ rewards: settings }).rewards;
+  globalForUsers.nexusRewardSettings = updated;
   scheduleDiskSave();
-  return globalForUsers.nexusRewardSettings;
+  return updated;
 }
 
 /**
@@ -1158,20 +1154,25 @@ export function approvePromotionVerification(verificationId: string, verifiedBy:
   promo.status = 'VERIFIED';
   promo.verifiedAt = new Date().toISOString();
 
-  // Award +50 Credits via Ledger
-  recordCreditTransaction({
-    userId: promo.userId,
-    type: 'PROMOTION_VERIFIED',
-    amount: 50,
-    reason: `Verified promotion of GroupLinks.app on ${promo.platform} channel/group`,
-    metadata: {
-      platform: promo.platform,
-      channelUrl: promo.channelOrGroupUrl,
-      proofUrl: promo.proofUrl,
-      verifiedBy
-    },
-    idempotencyKey: `promo_verified_${promo.id}`
-  });
+  const promoReward = getFullRewardSettings().promotionVerifiedReward;
+  promo.creditsAwarded = promoReward;
+
+  // Award dynamic promotion verification credits via Ledger
+  if (promoReward > 0) {
+    recordCreditTransaction({
+      userId: promo.userId,
+      type: 'PROMOTION_VERIFIED',
+      amount: promoReward,
+      reason: `Verified promotion of GroupLinks.app on ${promo.platform} channel/group (+${promoReward} Credits)`,
+      metadata: {
+        platform: promo.platform,
+        channelUrl: promo.channelOrGroupUrl,
+        proofUrl: promo.proofUrl,
+        verifiedBy
+      },
+      idempotencyKey: `promo_verified_${promo.id}`
+    });
+  }
 
   scheduleDiskSave();
   return { success: true };

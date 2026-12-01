@@ -220,7 +220,7 @@ export function verifyTotpCode(
  */
 export function getOtpAuthUri(
   secretBase32: string,
-  accountName: string = 'kirankumar8728@gmail.com',
+  accountName: string = 'Admin',
   issuer: string = 'GroupLinks'
 ): string {
   const cleanSecret = secretBase32.replace(/\s+/g, '').toUpperCase();

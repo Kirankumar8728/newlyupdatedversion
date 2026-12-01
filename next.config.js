@@ -163,7 +163,7 @@ const nextConfig = {
       },
       // 3. Real-time API endpoints: Explicitly bypass Hostinger / Cloudflare / LiteSpeed / Nginx edge caches
       {
-        source: '/api/:path((?!avatar/).*)',
+        source: '/api/:path((?!avatar/|sitemap\\.xml).*)',
         headers: [
           {
             key: 'Cache-Control',

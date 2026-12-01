@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { getGroupById, updateGroup, deleteGroup } from '@/src/lib/groups-dal';
+import { getGroupById, updateGroup, deleteGroup, sanitizeGroupForPublic } from '@/src/lib/groups-dal';
 import { sanitizeHtml, sanitizeInput } from '@/src/lib/security';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { isUserGroupUpdatesAllowed, getUserUpdateCooldownMs } from '@/src/lib/content-settings';
@@ -38,7 +38,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const existing = await getGroupById(id);
+    const existing = await getGroupById(id, { includePrivateFields: true });
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Group not found.' }, { status: 404 });
     }
@@ -156,7 +156,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       revalidatePath('/', 'layout');
     } catch {}
 
-    return NextResponse.json({ success: true, group: updated });
+    return NextResponse.json({ success: true, group: sanitizeGroupForPublic(updated, { isAdmin: auth.isAdmin }) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -174,7 +174,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const existing = await getGroupById(id);
+    const existing = await getGroupById(id, { includePrivateFields: true });
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Group not found.' }, { status: 404 });
     }

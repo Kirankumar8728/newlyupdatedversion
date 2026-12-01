@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getGroupById, updateGroup } from '@/src/lib/groups-dal';
-import { getBoostPlanById } from '@/src/utils/boostPlans';
+import { getDynamicBoostPlanById, getDynamicPointsPackageById, calculateDynamicCustomPoints } from '@/src/lib/economy-settings';
 import { recordCreditTransaction } from '@/src/lib/user-dal';
 
 export const dynamic = 'force-dynamic';
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
       const groupId = orderData.order_tags?.groupId || parts[1];
       const planId = orderData.order_tags?.planId || payload.data?.order?.order_tags?.planId || 'boost_1w';
 
-      const plan = getBoostPlanById(planId);
+      const plan = getDynamicBoostPlanById(planId);
       if (plan && groupId) {
         const group = await getGroupById(groupId);
         if (group) {
@@ -152,7 +152,11 @@ export async function POST(req: NextRequest) {
       const userId = orderData.order_tags?.userId || orderData.customer_details?.customer_id?.replace(/^cust_/, '');
 
       if (userId && orderAmount > 0) {
-        const pointsAwarded = Math.floor(orderAmount * 10);
+        const planTag = orderData.order_tags?.planId;
+        const pack = planTag && planTag !== 'custom' ? getDynamicPointsPackageById(planTag) : undefined;
+        const pointsAwarded = pack
+          ? pack.points + pack.bonusPoints
+          : calculateDynamicCustomPoints(orderAmount).totalPoints;
         await recordCreditTransaction(
           userId,
           'PURCHASED_CREDITS',

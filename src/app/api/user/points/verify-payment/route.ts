@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { getUserById, recordCreditTransaction } from '@/src/lib/user-dal';
-import { getPointsPackageById, calculateCustomPoints } from '@/src/utils/pointsPackages';
+import {
+  getDynamicPointsPackageById,
+  calculateDynamicCustomPoints,
+  getDynamicCustomPointsConfig,
+} from '@/src/lib/economy-settings';
 import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -56,8 +60,10 @@ export async function POST(req: NextRequest) {
     let totalPoints = 0;
     let packageName = 'Custom Points Pack';
 
+    const customCfg = getDynamicCustomPointsConfig();
+
     if (packageId) {
-      const pack = getPointsPackageById(packageId);
+      const pack = getDynamicPointsPackageById(packageId);
       if (pack) {
         price = pack.price;
         basePoints = pack.points;
@@ -67,8 +73,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (totalPoints === 0 && customAmount && Number(customAmount) >= 20) {
-      const calc = calculateCustomPoints(Number(customAmount));
+    if (totalPoints === 0 && customAmount && Number(customAmount) >= customCfg.minAmount) {
+      const calc = calculateDynamicCustomPoints(Number(customAmount));
       price = Math.floor(Number(customAmount));
       basePoints = calc.points;
       bonusPoints = calc.bonusPoints;
@@ -87,10 +93,29 @@ export async function POST(req: NextRequest) {
     const cashfreeSecretKey = process.env.CASHFREE_SECRET_KEY;
     const cashfreeEnv = process.env.CASHFREE_ENV || 'sandbox';
 
-    // Bypassing payment gateway for simulated orders
-    const isSimulation = orderId.startsWith('pts_sim_') || !cashfreeAppId || !cashfreeSecretKey;
+    const canSimulateSandbox =
+      !cashfreeAppId &&
+      !cashfreeSecretKey &&
+      process.env.ENABLE_SANDBOX_PAYMENTS === 'true' &&
+      process.env.NODE_ENV !== 'production';
+
+    const isSimulation = orderId.startsWith('pts_sim_') && canSimulateSandbox;
+
+    if (orderId.startsWith('pts_sim_') && !canSimulateSandbox) {
+      return NextResponse.json(
+        { success: false, error: 'Simulated payments are disabled in this environment.' },
+        { status: 403 }
+      );
+    }
 
     if (!isSimulation) {
+      if (!cashfreeAppId || !cashfreeSecretKey) {
+        return NextResponse.json(
+          { success: false, error: 'Payment gateway is not configured on the server.' },
+          { status: 503 }
+        );
+      }
+
       const cashfreeBaseUrl =
         cashfreeEnv === 'production'
           ? 'https://api.cashfree.com/pg'
@@ -99,8 +124,8 @@ export async function POST(req: NextRequest) {
       const cfRes = await fetch(`${cashfreeBaseUrl}/orders/${encodeURIComponent(orderId)}`, {
         headers: {
           'x-api-version': '2023-08-01',
-          'x-client-id': cashfreeAppId,
-          'x-client-secret': cashfreeSecretKey,
+          'x-client-id': cashfreeAppId || '',
+          'x-client-secret': cashfreeSecretKey || '',
         },
       });
 

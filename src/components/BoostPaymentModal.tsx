@@ -52,11 +52,13 @@ export const BoostPaymentModal: React.FC<BoostPaymentModalProps> = ({
   const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_1hour');
   const [filterCategory, setFilterCategory] = useState<'all' | 'quick' | 'hourly' | 'extended'>('all');
 
+  const [boostPlans, setBoostPlans] = useState<BoostPlan[]>(BOOST_PLANS);
   const [paymentConfig, setPaymentConfig] = useState({
     paymentMethodLabel: 'UPI QR / Direct UPI',
     upiId: DEFAULT_UPI_ID,
     upiPayeeName: 'GroupLinks',
     whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
+    currencySymbol: '₹',
   });
   
   // User input fields
@@ -88,16 +90,22 @@ export const BoostPaymentModal: React.FC<BoostPaymentModalProps> = ({
       setSubmissionResult(null);
       setIsProcessing(false);
       setCopiedUpi(false);
-      fetch('/api/settings/payment', { cache: 'no-store' })
+      fetch('/api/settings/economy', { cache: 'no-store' })
         .then(r => r.json())
         .then(data => {
-          if (data?.success && data.settings) {
-            setPaymentConfig({
-              paymentMethodLabel: data.settings.paymentMethodLabel || 'UPI QR / Direct UPI',
-              upiId: data.settings.upiId || DEFAULT_UPI_ID,
-              upiPayeeName: data.settings.upiPayeeName || 'GroupLinks',
-              whatsappNumber: data.settings.whatsappNumber || DEFAULT_WHATSAPP_NUMBER,
-            });
+          if (data?.success) {
+            if (Array.isArray(data.boostPlans) && data.boostPlans.length > 0) {
+              setBoostPlans(data.boostPlans);
+            }
+            if (data.payment) {
+              setPaymentConfig({
+                paymentMethodLabel: data.payment.paymentMethodLabel || 'UPI QR / Direct UPI',
+                upiId: data.payment.upiId || DEFAULT_UPI_ID,
+                upiPayeeName: data.payment.upiPayeeName || 'GroupLinks',
+                whatsappNumber: data.payment.whatsappNumber || DEFAULT_WHATSAPP_NUMBER,
+                currencySymbol: data.payment.currencySymbol || '₹',
+              });
+            }
           }
         })
         .catch(() => {});
@@ -108,11 +116,11 @@ export const BoostPaymentModal: React.FC<BoostPaymentModalProps> = ({
 
   const platformConfig = PLATFORM_CONFIGS[group.platform] || PLATFORM_CONFIGS.other;
   const isAdult = isAdultGroup(group);
-  const selectedPlan = BOOST_PLANS.find(p => p.id === selectedPlanId) || BOOST_PLANS[4] || BOOST_PLANS[0];
+  const selectedPlan = boostPlans.find(p => p.id === selectedPlanId) || boostPlans[4] || boostPlans[0];
 
   const displayedPlans = filterCategory === 'all'
-    ? BOOST_PLANS
-    : BOOST_PLANS.filter(p => p.category === filterCategory);
+    ? boostPlans
+    : boostPlans.filter(p => p.category === filterCategory);
 
   // Generate UPI Intent and QR Payload dynamically from Master Admin settings
   const activeUpiId = paymentConfig.upiId;
@@ -483,7 +491,7 @@ export const BoostPaymentModal: React.FC<BoostPaymentModalProps> = ({
                   <span>Choose Promotion Duration & Price</span>
                 </label>
                 <span className="text-[11px] text-neutral-500 font-medium">
-                  {BOOST_PLANS.length} Tiers Available
+                  {boostPlans.length} Tiers Available
                 </span>
               </div>
 
@@ -497,7 +505,7 @@ export const BoostPaymentModal: React.FC<BoostPaymentModalProps> = ({
                       : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
                   }`}
                 >
-                  All Plans ({BOOST_PLANS.length})
+                  All Plans ({boostPlans.length})
                 </button>
                 <button
                   type="button"

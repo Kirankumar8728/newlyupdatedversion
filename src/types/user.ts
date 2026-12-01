@@ -33,20 +33,23 @@ export interface UserProfile {
 }
 
 export type LedgerActionType = 
-  | 'COMMENT_REWARD'          // +1 credit
-  | 'RATING_REWARD'           // +1 credit
-  | 'SHARE_REWARD'            // +1 credit
-  | 'UPVOTE_REWARD'           // +1 credit
-  | 'SIGNUP_BONUS'            // +5 credits
-  | 'PROMOTION_VERIFIED'      // +50 credits
+  | 'COMMENT_REWARD'          // Comment reward
+  | 'RATING_REWARD'           // Rating reward
+  | 'SHARE_REWARD'            // Share reward
+  | 'UPVOTE_REWARD'           // Upvote reward
+  | 'SIGNUP_BONUS'            // Welcome bonus on signup
+  | 'GROUP_SUBMIT_REWARD'     // Group submission reward
+  | 'PROMOTION_VERIFIED'      // External promotion proof reward
   | 'REFERRAL_BONUS'          // Legacy signup bonus
-  | 'REFERRAL_SIGNUP'         // Signup reward
-  | 'REFERRAL_VISITOR_REWARD' // +0.01 credit per unique valid visitor
+  | 'REFERRAL_SIGNUP'         // Referral signup reward
+  | 'REFERRAL_VISITOR_REWARD' // Referral valid visitor reward
+  | 'VISITOR_SHARE_REWARD'    // Visitor link share (?vref) reward
   | 'PURCHASED_CREDITS'       // +Credits/points bought via payment gateway
   | 'PROMOTION_SPEND'         // -Credits (e.g. 25, 49, 99...)
   | 'ADMIN_GRANT'             // Admin custom credit adjustment
   | 'ADMIN_ADJUSTMENT'        // +/-
-  | 'CLAIM_REWARD';
+  | 'CLAIM_REWARD'
+  | 'REWARD';
 
 export type LedgerStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -166,12 +169,46 @@ export interface ReferralProgramSettings {
 }
 
 export interface PlatformRewardSettings {
-  signupBonus: number; // default: 5
-  upvoteReward: number; // default: 1
-  shareReward: number; // default: 1
-  ratingReward: number; // default: 1
-  commentReward: number; // default: 1
-  referralReward: number; // default: 1
+  // Welcome & Referral Signup Bonuses
+  signupBonus: number;                // Welcome bonus for every new user signup (Email / Google / Magic Link)
+  referralReward: number;             // Bonus for inviter when referred user signs up
+  referredUserExtraBonus: number;     // Extra welcome bonus for new user who joins via referral link
+
+  // Live Community Interaction Rewards
+  upvoteReward: number;               // Per community upvote (deduplicated per group)
+  shareReward: number;                // Per community share
+  ratingReward: number;               // Per star review / rating
+  commentReward: number;              // Per valid comment posted
+  groupSubmitReward: number;          // Bonus for submitting a new group/community
+  claimCommunityReward: number;       // Bonus for claiming/verifying community ownership
+  promotionVerifiedReward: number;    // Verified external promotion proof reward
+
+  // Earn Credits Hub Tasks (Daily & One-Time)
+  dailyCheckinReward: number;         // Daily Check-In loyalty reward (daily)
+  joinPartnerChannelReward: number;   // Join Official Partner Channel one-time reward
+  rateGroupsTaskReward: number;       // Rate & Comment on 5 Groups daily task
+  shareDirectoryTaskReward: number;   // Share Directory Page daily task
+  reportLinkTaskReward: number;       // Report Broken / Spam Invite Links daily task
+  reviewPlatformTaskReward: number;   // Submit Platform Feedback one-time task
+
+  // Visitor Share (?vref=) & Referral Traffic (?ref=) Rewards
+  visitorShareReward: number;         // Credits per qualified unique visitor via ?vref=
+  visitorShareRequiredPages: number;  // Distinct pages visitor must view to qualify
+  referralValidVisitorReward: number; // Credits per valid visitor via ?ref=
+  referralDailyCap: number;           // Max daily referral credits per referrer
+  referralMonthlyCap: number;         // Max monthly referral credits per referrer
+  referralProgramEnabled: boolean;    // Master toggle for referral visitor rewards
+}
+
+export interface CustomPointsTier {
+  minAmount: number;
+  bonusPercent: number; // e.g. 15 means +15%
+}
+
+export interface CustomPointsConfig {
+  minAmount: number;
+  pointsPerUnit: number;
+  tiers: CustomPointsTier[];
 }
 
 export interface ReferralStatsSummary {

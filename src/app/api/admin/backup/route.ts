@@ -16,7 +16,7 @@ import {
   saveAdsTxtServer
 } from '@/src/lib/server-scripts-persistence';
 import { requireAdmin } from '@/src/lib/admin-auth';
-import { verifySameOrigin } from '@/src/lib/security';
+import { isSafeExternalHttpUrl, verifySameOrigin } from '@/src/lib/security';
 import { Group, GroupComment } from '@/src/types';
 import { getPool } from '@/src/lib/db';
 import { parseMysqlGroupRow } from '@/src/lib/groups-dal';
@@ -121,13 +121,14 @@ export async function GET(req: NextRequest) {
       // Add physical images by downloading from source (Hostinger/R2)
       // We will create a map of image URLs to their content in the zip
       for (const group of db) {
-        if (group.imageUrl && group.imageUrl.startsWith('http')) {
+        if (group.imageUrl && isSafeExternalHttpUrl(group.imageUrl)) {
           try {
             const res = await fetch(group.imageUrl);
             if (res.ok) {
               const buffer = await res.arrayBuffer();
-              const fileName = group.imageUrl.split('/').pop() || `${group.id}.webp`;
-              zip.addFile(`images/${fileName}`, Buffer.from(buffer));
+              const rawName = group.imageUrl.split('/').pop() || `${group.id}.webp`;
+              const safeName = path.basename(rawName.split('?')[0]).replace(/[^a-zA-Z0-9._-]/g, '') || `${group.id}.webp`;
+              zip.addFile(`images/${safeName}`, Buffer.from(buffer));
             }
           } catch (err) {
             console.warn(`[Backup] Failed to download image for group ${group.id}:`, group.imageUrl);
@@ -186,8 +187,9 @@ export async function POST(req: NextRequest) {
       
       for (const entry of zipEntries) {
         if (entry.entryName.startsWith('images/') && !entry.isDirectory) {
-          const fileName = entry.entryName.replace('images/', '');
-          await uploadRawToR2(`groups/${fileName}`, entry.getData());
+          const safeFileName = path.basename(entry.entryName).replace(/[^a-zA-Z0-9._-]/g, '');
+          if (!safeFileName || safeFileName === '.' || safeFileName === '..') continue;
+          await uploadRawToR2(`groups/${safeFileName}`, entry.getData());
         }
       }
     } else {

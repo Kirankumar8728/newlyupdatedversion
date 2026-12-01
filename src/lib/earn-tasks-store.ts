@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { getPool } from './db';
 import { roundCredits } from './user-dal';
+import { getFullRewardSettings } from './economy-settings';
 
 export type EarnTaskType =
   | 'daily_checkin'
@@ -68,7 +69,32 @@ export const EARN_TASK_CONFIGS: Record<EarnTaskType, EarnTaskConfig> = {
 };
 
 export const VISITOR_SHARE_REWARD_CREDITS = 0.25;
-export const VISITOR_SHARE_MIN_PAGES_EXCEEDED = 3; // Must view MORE than 3 pages (>= 4 distinct pages)
+export const VISITOR_SHARE_MIN_PAGES_EXCEEDED = 3; // Default: Must view MORE than 3 pages (>= 4 distinct pages)
+
+export function getEarnTaskConfig(taskType: EarnTaskType): EarnTaskConfig {
+  const base = EARN_TASK_CONFIGS[taskType];
+  const rewards = getFullRewardSettings();
+  const rewardMap: Record<EarnTaskType, number> = {
+    daily_checkin: rewards.dailyCheckinReward,
+    join_group: rewards.joinPartnerChannelReward,
+    rate_group: rewards.rateGroupsTaskReward,
+    share_social: rewards.shareDirectoryTaskReward,
+    report_link: rewards.reportLinkTaskReward,
+    review_platform: rewards.reviewPlatformTaskReward,
+  };
+  return {
+    ...base,
+    reward: rewardMap[taskType] ?? base.reward,
+  };
+}
+
+export function getVisitorShareConfig(): { rewardPerVisitor: number; requiredPages: number } {
+  const rewards = getFullRewardSettings();
+  return {
+    rewardPerVisitor: rewards.visitorShareReward,
+    requiredPages: Math.max(1, Math.round(rewards.visitorShareRequiredPages || 4)),
+  };
+}
 
 interface UserTaskClaimEntry {
   claimedAt: string;
@@ -185,7 +211,8 @@ function saveVisitorShares(data: VisitorSharesFileShape): void {
  * Checks whether a user has already claimed a task (checks disk store AND MySQL ledger).
  */
 export async function hasUserClaimedTask(userId: string, taskType: EarnTaskType): Promise<boolean> {
-  const cfg = EARN_TASK_CONFIGS[taskType];
+  if (!(taskType in EARN_TASK_CONFIGS)) return true;
+  const cfg = getEarnTaskConfig(taskType);
   if (!cfg) return true;
   const today = getTodayDayKey();
 
@@ -248,7 +275,7 @@ export async function getUserTaskClaimStatus(userId: string): Promise<TaskClaimS
 
   const taskTypes = Object.keys(EARN_TASK_CONFIGS) as EarnTaskType[];
   for (const t of taskTypes) {
-    const cfg = EARN_TASK_CONFIGS[t];
+    const cfg = getEarnTaskConfig(t);
     const claimed = await hasUserClaimedTask(userId, t);
     result[t] = {
       claimed,
@@ -344,8 +371,10 @@ export function trackVisitorSharePageView(params: {
     };
   }
 
-  // Must view MORE than 3 distinct pages (>= 4 pages)
-  if (record.pagesViewed.length > VISITOR_SHARE_MIN_PAGES_EXCEEDED) {
+  const visitorCfg = getVisitorShareConfig();
+
+  // Must view at least requiredPages distinct pages (default >= 4 pages)
+  if (record.pagesViewed.length >= visitorCfg.requiredPages) {
     // Anti-abuse: max 1 converted visitor per IP per day per referrer
     const duplicateIpToday = data.records.some(
       r =>
@@ -369,7 +398,7 @@ export function trackVisitorSharePageView(params: {
     }
 
     record.converted = true;
-    record.rewardAmount = VISITOR_SHARE_REWARD_CREDITS;
+    record.rewardAmount = visitorCfg.rewardPerVisitor;
     record.convertedAt = new Date().toISOString();
     saveVisitorShares(data);
 
@@ -378,7 +407,7 @@ export function trackVisitorSharePageView(params: {
       pagesCount: record.pagesViewed.length,
       newlyQualified: true,
       alreadyQualified: false,
-      rewardAmount: VISITOR_SHARE_REWARD_CREDITS,
+      rewardAmount: visitorCfg.rewardPerVisitor,
     };
   }
 
@@ -408,8 +437,9 @@ export function getVisitorShareStats(userId: string): VisitorShareStats {
   const mine = data.records.filter(r => r.referrerUserId === userId);
   const converted = mine.filter(r => r.converted);
   const todayConverted = converted.filter(r => r.dayKey === today);
+  const visitorCfg = getVisitorShareConfig();
   const totalCredits = roundCredits(
-    converted.reduce((sum, r) => sum + (Number(r.rewardAmount) || VISITOR_SHARE_REWARD_CREDITS), 0)
+    converted.reduce((sum, r) => sum + (Number(r.rewardAmount) || visitorCfg.rewardPerVisitor), 0)
   );
 
   return {
@@ -418,7 +448,7 @@ export function getVisitorShareStats(userId: string): VisitorShareStats {
     pendingVisitors: Math.max(0, mine.length - converted.length),
     totalCreditsEarned: totalCredits,
     todaySuccessfulVisitors: todayConverted.length,
-    rewardPerVisitor: VISITOR_SHARE_REWARD_CREDITS,
-    requiredPages: VISITOR_SHARE_MIN_PAGES_EXCEEDED + 1,
+    rewardPerVisitor: visitorCfg.rewardPerVisitor,
+    requiredPages: visitorCfg.requiredPages,
   };
 }

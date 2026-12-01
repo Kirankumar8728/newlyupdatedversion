@@ -5,13 +5,24 @@ import { UserProfile, CreditTransaction, CommunityClaim, ReferralAttribution, Re
 import { hashPassword, verifyPassword, validatePassword } from './password-utils';
 import { sendOtpEmail } from './email';
 import { getPool } from './db';
+import { getFullRewardSettings } from './economy-settings';
 
 /**
  * Returns the authoritative session secret.
  */
 function getSessionSecret(): string {
-  const secret = process.env.ADMIN_SESSION_SECRET || 'grouplinks-secure-standalone-session-key-32chars';
-  return secret.trim();
+  const secret = (
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.SESSION_SECRET ||
+    (() => {
+      const globalObj = globalThis as any;
+      if (!globalObj.__userFallbackSessionSecret) {
+        globalObj.__userFallbackSessionSecret = crypto.randomBytes(32).toString('hex');
+      }
+      return globalObj.__userFallbackSessionSecret;
+    })()
+  ).trim();
+  return secret;
 }
 
 /**
@@ -688,7 +699,10 @@ export async function registerUserWithPassword(params: {
   const cleanDisplayName = (params.displayName || '').trim() || cleanEmail.split('@')[0];
   const newUserId = existingUser ? existingUser.id : `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const userReferralCode = existingUser?.referralCode || `ref_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-  const initialCredits = 50.00;
+  const rewardSettings = getFullRewardSettings();
+  const baseSignupBonus = roundCredits(rewardSettings.signupBonus);
+  const extraRefBonus = params.referralCode ? roundCredits(rewardSettings.referredUserExtraBonus) : 0;
+  const initialCredits = roundCredits(baseSignupBonus + extraRefBonus);
   const nowIso = new Date().toISOString();
 
   let user: UserProfile;
@@ -729,22 +743,29 @@ export async function registerUserWithPassword(params: {
   saveUsersToDisk();
 
   // Welcome transaction in memory ledger
-  const welcomeTx: CreditTransaction = {
-    id: `tx_${Date.now()}_welcome`,
-    userId: newUserId,
-    type: 'REFERRAL_SIGNUP' as any,
-    amount: initialCredits,
-    status: 'APPROVED',
-    reason: 'Welcome bonus credits for joining',
-    communityId: 'signup',
-    metadata: {
-      notes: 'Welcome bonus credits for joining',
-    },
-    createdAt: nowIso,
-  };
-  const currentLedger = globalForUsers._ledgerMap!.get(newUserId) || [];
-  currentLedger.unshift(welcomeTx);
-  globalForUsers._ledgerMap!.set(newUserId, currentLedger);
+  const welcomeReason = extraRefBonus > 0
+    ? `Welcome bonus (+${baseSignupBonus}) + Referral invite bonus (+${extraRefBonus} Credits)`
+    : `Welcome bonus credits for joining (+${initialCredits} Credits)`;
+  if (isNewUser && initialCredits > 0) {
+    const welcomeTx: CreditTransaction = {
+      id: `tx_${Date.now()}_welcome`,
+      userId: newUserId,
+      type: 'SIGNUP_BONUS' as any,
+      amount: initialCredits,
+      status: 'APPROVED',
+      reason: welcomeReason,
+      communityId: 'signup',
+      metadata: {
+        notes: welcomeReason,
+        baseSignupBonus,
+        extraRefBonus,
+      },
+      createdAt: nowIso,
+    };
+    const currentLedger = globalForUsers._ledgerMap!.get(newUserId) || [];
+    currentLedger.unshift(welcomeTx);
+    globalForUsers._ledgerMap!.set(newUserId, currentLedger);
+  }
 
   // 2. Asynchronously / Safely sync to MySQL if pool is available
   const pool = getPool();
@@ -774,27 +795,30 @@ export async function registerUserWithPassword(params: {
           ]
         );
 
-        await pool.query(
-          `INSERT INTO credit_ledger (id, user_id, type, amount, reason, reference_id, metadata, created_at)
-           VALUES (?, ?, 'SIGNUP_BONUS', ?, 'Welcome bonus credits for joining', 'signup', '{}', NOW())`,
-          [`tx_${Date.now()}_welcome`, newUserId, initialCredits]
-        );
+        if (initialCredits > 0) {
+          await pool.query(
+            `INSERT INTO credit_ledger (id, user_id, type, amount, reason, reference_id, metadata, created_at)
+             VALUES (?, ?, 'SIGNUP_BONUS', ?, ?, 'signup', '{}', NOW())`,
+            [`tx_${Date.now()}_welcome`, newUserId, initialCredits, welcomeReason]
+          );
+        }
       }
     } catch (err: any) {
       console.warn('[MySQL registerUserWithPassword notice - served via fallback engine]:', err?.message);
     }
   }
 
-  // Award +5 referral bonus credits to the referrer when a brand-new user signs up with a referral code
+  // Award admin-configured referral bonus credits to the referrer when a brand-new user signs up with a referral code
   if (isNewUser && params.referralCode) {
     try {
+      const referralBonusAmount = roundCredits(rewardSettings.referralReward);
       const referrer = await getUserByReferralCode(params.referralCode);
-      if (referrer && referrer.id !== newUserId) {
+      if (referrer && referrer.id !== newUserId && referralBonusAmount > 0) {
         await recordCreditTransaction(
           referrer.id,
           'REFERRAL_SIGNUP',
-          5,
-          `Invite Friends & Group Admins bonus (+5 Credits) for inviting ${cleanDisplayName}`,
+          referralBonusAmount,
+          `Invite Friends & Group Admins bonus (+${referralBonusAmount} Credits) for inviting ${cleanDisplayName}`,
           newUserId,
           { referredUserId: newUserId, referredEmail: cleanEmail }
         );
@@ -837,8 +861,9 @@ export async function loginUserWithPassword(
     return { success: false, error: 'Please enter your password' };
   }
 
-  // 1. Check if administrator credentials
-  const isAdminEmail = cleanEmail === 'kirankumar8728@gmail.com' || cleanEmail.includes('kiran8728');
+  // 1. Check if administrator email (only from server ADMIN_EMAIL env var)
+  const configuredAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const isAdminEmail = Boolean(configuredAdminEmail && cleanEmail === configuredAdminEmail);
 
   // Check MySQL first if pool available
   const pool = getPool();
@@ -852,50 +877,6 @@ export async function loginUserWithPassword(
     } catch (err: any) {
       console.warn('[MySQL loginUserWithPassword notice]:', err?.message);
     }
-  }
-
-  // Auto-initialize administrator account if kirankumar8728@gmail.com logs in
-  if (!row && !globalForUsers._usersEmailIndex!.has(cleanEmail) && isAdminEmail) {
-    const adminId = `usr_admin_${Date.now()}`;
-    const adminRefCode = 'REF_ADMIN';
-    const hashedAdminPass = hashPassword(password);
-    const adminProfile: UserProfile = {
-      id: adminId,
-      email: cleanEmail,
-      displayName: 'Kiran Kumar (Admin)',
-      role: 'admin',
-      credits: 1000,
-      creditsBalance: 1000,
-      totalCreditsEarned: 1000,
-      totalCreditsSpent: 0,
-      referralCode: adminRefCode,
-      reputationScore: 100,
-      isBanned: false,
-      claimedCommunityIds: [],
-      savedGroupIds: [],
-      linkedAccounts: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    globalForUsers._usersMap!.set(adminId, { profile: adminProfile, passwordHash: hashedAdminPass });
-    globalForUsers._usersEmailIndex!.set(cleanEmail, adminId);
-    saveUsersToDisk();
-
-    if (pool) {
-      try {
-        await pool.query(
-          `INSERT INTO users (
-            id, email, password_hash, display_name, role, credits, total_earned, total_spent,
-            referral_code, reputation_score, is_banned, claimed_community_ids, saved_group_ids, linked_accounts, created_at, updated_at
-          ) VALUES (?, ?, ?, 'Kiran Kumar (Admin)', 'admin', 1000.00, 1000.00, 0.00, ?, 100, 0, '[]', '[]', '[]', NOW(), NOW())`,
-          [adminId, cleanEmail, hashedAdminPass, adminRefCode]
-        );
-      } catch {}
-    }
-
-    const token = createSignedUserSession(adminId);
-    return { success: true, user: adminProfile, token };
   }
 
   // Resolve user from DB or Memory
@@ -924,45 +905,25 @@ export async function loginUserWithPassword(
     };
   }
 
-  if (storedHash) {
-    const isMatch = verifyPassword(password, storedHash);
-    const isAdminAccount = isAdminEmail || user.role === 'admin';
-    const isMasterPassword = isAdminAccount && (password === 'kiran8728' || password === 'admin123' || password === 'admin');
+  if (!storedHash) {
+    return {
+      success: false,
+      isIncorrectPassword: true,
+      error: 'Password login is not enabled for this account. Please sign in with Google or use "Forgot password?" to set a password.',
+    };
+  }
 
-    if (!isMatch && !isMasterPassword) {
-      return {
-        success: false,
-        isIncorrectPassword: true,
-        error: 'Incorrect password. Please try again or click "Forgot password?" to reset it.',
-      };
-    }
-    // If master password was used on admin account, refresh the stored hash
-    if (isMasterPassword && !isMatch) {
-      const refreshedHash = hashPassword(password);
-      const userItem = globalForUsers._usersMap!.get(user.id);
-      if (userItem) {
-        userItem.passwordHash = refreshedHash;
-        saveUsersToDisk();
-      }
-      if (pool) {
-        try {
-          await pool.query('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?', [refreshedHash, user.id]);
-        } catch {}
-      }
-    }
-  } else {
-    // If no password was set yet, hash and save it
-    const newHash = hashPassword(password);
-    const userItem = globalForUsers._usersMap!.get(user.id);
-    if (userItem) {
-      userItem.passwordHash = newHash;
-      saveUsersToDisk();
-    }
-    if (pool) {
-      try {
-        await pool.query('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?', [newHash, user.id]);
-      } catch {}
-    }
+  const isMatch = verifyPassword(password, storedHash);
+  if (!isMatch) {
+    return {
+      success: false,
+      isIncorrectPassword: true,
+      error: 'Incorrect password. Please try again or click "Forgot password?" to reset it.',
+    };
+  }
+
+  if (isAdminEmail && user.role !== 'admin') {
+    user.role = 'admin';
   }
 
   const sessionToken = createSignedUserSession(user.id);
@@ -1035,8 +996,12 @@ export async function upsertCanonicalUser(params: {
   const newUserId = `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const referralCode = `ref_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
   const userEmail = cleanEmail || `${newUserId}@anonymous.grouplinks.local`;
-  const initialCredits = 50.00;
-  const isAdmin = cleanEmail === 'kirankumar8728@gmail.com' || cleanEmail.includes('kiran8728');
+  const rewardSettings = getFullRewardSettings();
+  const baseSignupBonus = roundCredits(rewardSettings.signupBonus);
+  const extraRefBonus = referredByCode ? roundCredits(rewardSettings.referredUserExtraBonus) : 0;
+  const initialCredits = roundCredits(baseSignupBonus + extraRefBonus);
+  const configuredAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const isAdmin = Boolean(configuredAdminEmail && cleanEmail === configuredAdminEmail);
 
   const newUser: UserProfile = {
     id: newUserId,
@@ -1044,9 +1009,9 @@ export async function upsertCanonicalUser(params: {
     displayName: displayName || (cleanEmail ? cleanEmail.split('@')[0] : 'Community Member'),
     avatarUrl: avatarUrl || (cleanEmail ? `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(cleanEmail)}` : undefined),
     role: isAdmin ? 'admin' : 'user',
-    credits: isAdmin ? 1000 : initialCredits,
-    creditsBalance: isAdmin ? 1000 : initialCredits,
-    totalCreditsEarned: isAdmin ? 1000 : initialCredits,
+    credits: isAdmin ? Math.max(1000, initialCredits) : initialCredits,
+    creditsBalance: isAdmin ? Math.max(1000, initialCredits) : initialCredits,
+    totalCreditsEarned: isAdmin ? Math.max(1000, initialCredits) : initialCredits,
     totalCreditsSpent: 0,
     referralCode,
     referredBy: referredByCode || undefined,
@@ -1067,20 +1032,25 @@ export async function upsertCanonicalUser(params: {
   saveUsersToDisk();
 
   // Record initial welcome ledger
-  const welcomeTx: CreditTransaction = {
-    id: `tx_${Date.now()}_welcome`,
-    userId: newUserId,
-    type: 'REFERRAL_SIGNUP' as any,
-    amount: newUser.credits || 0,
-    status: 'APPROVED',
-    reason: 'Welcome bonus credits for joining',
-    communityId: 'signup',
-    metadata: { provider },
-    createdAt: nowIso,
-  };
-  const currentLedger = globalForUsers._ledgerMap!.get(newUserId) || [];
-  currentLedger.unshift(welcomeTx);
-  globalForUsers._ledgerMap!.set(newUserId, currentLedger);
+  const welcomeReason = extraRefBonus > 0
+    ? `Welcome bonus (+${baseSignupBonus}) + Referral invite bonus (+${extraRefBonus} Credits)`
+    : `Welcome bonus credits for joining (+${newUser.credits || 0} Credits)`;
+  if ((newUser.credits || 0) > 0) {
+    const welcomeTx: CreditTransaction = {
+      id: `tx_${Date.now()}_welcome`,
+      userId: newUserId,
+      type: 'SIGNUP_BONUS' as any,
+      amount: newUser.credits || 0,
+      status: 'APPROVED',
+      reason: welcomeReason,
+      communityId: 'signup',
+      metadata: { provider, baseSignupBonus, extraRefBonus },
+      createdAt: nowIso,
+    };
+    const currentLedger = globalForUsers._ledgerMap!.get(newUserId) || [];
+    currentLedger.unshift(welcomeTx);
+    globalForUsers._ledgerMap!.set(newUserId, currentLedger);
+  }
 
   // Sync to MySQL if available
   if (pool) {
@@ -1106,26 +1076,29 @@ export async function upsertCanonicalUser(params: {
         ]
       );
 
-      await pool.query(
-        `INSERT INTO credit_ledger (id, user_id, type, amount, reason, reference_id, metadata, created_at)
-         VALUES (?, ?, 'SIGNUP_BONUS', ?, 'Welcome bonus credits for joining', 'signup', ?, NOW())`,
-        [`tx_${Date.now()}_welcome`, newUserId, newUser.credits, JSON.stringify({ provider })]
-      );
+      if ((newUser.credits || 0) > 0) {
+        await pool.query(
+          `INSERT INTO credit_ledger (id, user_id, type, amount, reason, reference_id, metadata, created_at)
+           VALUES (?, ?, 'SIGNUP_BONUS', ?, ?, 'signup', ?, NOW())`,
+          [`tx_${Date.now()}_welcome`, newUserId, newUser.credits, welcomeReason, JSON.stringify({ provider })]
+        );
+      }
     } catch (err: any) {
       console.warn('[MySQL upsertCanonicalUser insert notice]:', err?.message);
     }
   }
 
-  // Award +5 referral bonus credits to the referrer on new user signup
+  // Award admin-configured referral bonus credits to the referrer on new user signup
   if (referredByCode) {
     try {
+      const referralBonusAmount = roundCredits(rewardSettings.referralReward);
       const referrer = await getUserByReferralCode(referredByCode);
-      if (referrer && referrer.id !== newUserId) {
+      if (referrer && referrer.id !== newUserId && referralBonusAmount > 0) {
         await recordCreditTransaction(
           referrer.id,
           'REFERRAL_SIGNUP',
-          5,
-          `Invite Friends & Group Admins bonus (+5 Credits) for inviting ${newUser.displayName}`,
+          referralBonusAmount,
+          `Invite Friends & Group Admins bonus (+${referralBonusAmount} Credits) for inviting ${newUser.displayName}`,
           newUserId,
           { referredUserId: newUserId, provider }
         );

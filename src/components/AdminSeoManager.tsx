@@ -414,7 +414,7 @@ export const AdminSeoManager: React.FC = () => {
 
   if (isLoadingSettings || !settings) {
     return (
-      <div className="flex-1 flex items-center justify-center p-12 text-neutral-500 gap-2 text-sm">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center p-12 text-neutral-500 gap-2 text-sm">
         <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
         <span>Loading SEO Settings &amp; Rankings Studio...</span>
       </div>
@@ -577,7 +577,7 @@ export const AdminSeoManager: React.FC = () => {
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+    <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header + Action Bar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">

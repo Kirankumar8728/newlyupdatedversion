@@ -4,10 +4,12 @@ import { getPool } from '@/src/lib/db';
 import { REALTIME_NO_CACHE_HEADERS } from '@/src/lib/cache-control';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { checkRateLimit, rateLimitResponse, getClientIp } from '@/src/lib/rate-limit';
+import { recordCreditTransaction, getPlatformRewardSettings } from '@/src/lib/user-dal';
 
 export const dynamic = 'force-dynamic';
 
 const activeUpvoteLocks = new Map<string, number>();
+const awardedUpvoteRewards = new Set<string>();
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -83,8 +85,37 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Group not found' }, { status: 404, headers: REALTIME_NO_CACHE_HEADERS });
     }
 
+    let creditReward: { awarded: boolean; credits?: number; message?: string } = { awarded: false };
+    if (action === 'add' && auth.userId) {
+      const rewardKey = `${auth.userId}:${group.id}`;
+      if (!awardedUpvoteRewards.has(rewardKey)) {
+        try {
+          const rewardSettings = getPlatformRewardSettings();
+          const upvoteReward = Number(rewardSettings.upvoteReward) || 0;
+          if (upvoteReward > 0) {
+            awardedUpvoteRewards.add(rewardKey);
+            const ledgerRes = await recordCreditTransaction(
+              auth.userId,
+              'UPVOTE_REWARD',
+              upvoteReward,
+              `Community upvote reward for "${group.title}"`,
+              group.id,
+              { groupTitle: group.title }
+            );
+            if (ledgerRes.success) {
+              creditReward = {
+                awarded: true,
+                credits: upvoteReward,
+                message: `You earned +${upvoteReward} credit${upvoteReward === 1 ? '' : 's'} for upvoting!`,
+              };
+            }
+          }
+        } catch {}
+      }
+    }
+
     return NextResponse.json(
-      { success: true, upvotes: updated.upvotes, group: updated },
+      { success: true, upvotes: updated.upvotes, group: updated, creditReward },
       { headers: REALTIME_NO_CACHE_HEADERS }
     );
   } catch (error: any) {

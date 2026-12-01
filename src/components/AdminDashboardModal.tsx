@@ -66,6 +66,7 @@ import {
 import { AdminHealthReport } from './AdminHealthReport';
 import { AdminBlogManager } from './AdminBlogManager';
 import { AdminSeoManager } from './AdminSeoManager';
+import { AdminRewardsPricingManager } from './AdminRewardsPricingManager';
 import type { BackgroundImportJob } from '@/src/lib/background-importer';
 import { 
   getCustomScriptsConfig, 
@@ -109,7 +110,6 @@ import {
 } from '../utils/adManager';
 import { MassDeleteConfirmationModal } from './MassDeleteConfirmationModal';
 import { 
-  AUTHORIZED_ADMIN_EMAIL, 
   TwoFactorMethod,
   getAdminCredentials, 
   saveAdminCredentials, 
@@ -245,57 +245,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   };
 
-  // Reward Settings State
-  const [rewardSettings, setRewardSettings] = useState({
-    signupBonus: 5,
-    upvoteReward: 1,
-    shareReward: 1,
-    ratingReward: 1,
-    commentReward: 1,
-    referralReward: 1,
-  });
-  const [isSavingRewards, setIsSavingRewards] = useState(false);
-  const [rewardSuccessMessage, setRewardSuccessMessage] = useState('');
-
-  const fetchRewardSettings = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/rewards');
-      const data = await res.json();
-      if (data.success && data.settings) {
-        setRewardSettings(data.settings);
-      }
-    } catch {}
-  }, []);
-
+  // Lock background page scroll while Master Admin Portal is open
   useEffect(() => {
-    if (isOpen && activeTab === 'rewards') {
-      fetchRewardSettings();
-    }
-  }, [isOpen, activeTab, fetchRewardSettings]);
-
-  const handleSaveRewardSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingRewards(true);
-    setRewardSuccessMessage('');
-    try {
-      const res = await fetch('/api/admin/rewards', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rewardSettings),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setRewardSuccessMessage(data.message || 'Reward settings updated successfully!');
-        if (data.settings) setRewardSettings(data.settings);
-      } else {
-        alert(data.error || 'Failed to update reward settings.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Failed to save reward settings.');
-    } finally {
-      setIsSavingRewards(false);
-    }
-  };
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   // Bulk Add Links State
   const [bulkInputText, setBulkInputText] = useState('');
@@ -1838,7 +1796,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     setTimeout(() => setAdsNotice(null), 3000);
   };
 
-  // Security: Change Admin Password
+  // Security: Admin password is managed via server environment variables
   const handleUpdatePassword = (e: React.FormEvent) => {
     e.preventDefault();
     if (newAdminPassword !== confirmAdminPassword) {
@@ -1850,14 +1808,10 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       return;
     }
 
-    const creds = getAdminCredentials();
-    creds.passwordHash = newAdminPassword;
-    creds.updatedAt = new Date().toISOString();
-    saveAdminCredentials(creds);
     setNewAdminPassword('');
     setConfirmAdminPassword('');
-    setPasswordNotice('Admin master password updated successfully!');
-    setTimeout(() => setPasswordNotice(null), 3500);
+    setPasswordNotice('Administrator passwords are managed on the server or via the OTP password reset flow.');
+    setTimeout(() => setPasswordNotice(null), 4500);
   };
 
   // 2FA: Save Two-Factor Authentication Settings (Email OTP or Google Authenticator)
@@ -1889,7 +1843,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     if (res.success) {
       const msg = is2FAEnabled 
         ? (twoFactorMethod === 'email_otp' 
-            ? `Email OTP 2-Step Verification is active! Login codes will be sent to ${AUTHORIZED_ADMIN_EMAIL}.` 
+            ? 'Email OTP 2-Step Verification is active! Login codes will be sent to the configured administrator email.' 
             : 'Google Authenticator 2-Step Verification is active & secured!')
         : '2-Step Verification has been disabled.';
       setTwoFactorNotice(msg);
@@ -2624,7 +2578,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // Standard RFC 6238 OTPAuth URI for Google Authenticator QR Code
-  const otpAuthUri = getOtpAuthUri(twoFactorSecret, AUTHORIZED_ADMIN_EMAIL, 'GroupLinks');
+  const otpAuthUri = getOtpAuthUri(twoFactorSecret, 'Admin', 'GroupLinks');
 
   const handleDmcaReview = async (groupId: string, action: 'approve' | 'reject') => {
     try {
@@ -2650,11 +2604,11 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-6xl h-[92vh] flex flex-col bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200 overflow-hidden">
+      <div className="relative w-full max-w-6xl h-[92dvh] max-h-[92dvh] flex flex-col bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden">
         
         {/* Header Bar */}
-        <div className={`px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between ${
+        <div className={`shrink-0 px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between ${
           isAdultPortal
             ? 'bg-rose-50/70 dark:bg-rose-950/30'
             : 'bg-neutral-50/70 dark:bg-neutral-900/70'
@@ -2681,7 +2635,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Logged in as <strong>{AUTHORIZED_ADMIN_EMAIL}</strong> •{' '}
+                Logged in as <strong>Master Administrator</strong> •{' '}
                 {isAdultPortal ? 'Isolated 18+ directory management only' : 'Main directory control (non-adult groups)'}
               </p>
             </div>
@@ -2720,7 +2674,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-6 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-2 overflow-x-auto bg-neutral-50/40 dark:bg-neutral-900/40 text-xs font-bold">
+        <div className="shrink-0 px-6 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-2 overflow-x-auto overflow-y-hidden bg-neutral-50/40 dark:bg-neutral-900/40 text-xs font-bold">
           <button
             onClick={() => setActiveTab('groups')}
             className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
@@ -2829,19 +2783,17 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             </button>
           )}
 
-          {!isAdultPortal && (
-            <button
-              onClick={() => setActiveTab('rewards')}
-              className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-                activeTab === 'rewards'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
-              }`}
-            >
-              <Coins className="w-4 h-4 text-indigo-500" />
-              <span>⚙️ Reward Settings</span>
-            </button>
-          )}
+          <button
+            onClick={() => setActiveTab('rewards')}
+            className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+              activeTab === 'rewards'
+                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'
+            }`}
+          >
+            <Coins className="w-4 h-4 text-indigo-500" />
+            <span>⚙️ Reward &amp; Pricing Settings</span>
+          </button>
 
           <button
             onClick={() => setActiveTab('notifications')}
@@ -3037,7 +2989,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Global Animated Action Progress Bar */}
         {actionProgress && (
-          <div className="mx-4 sm:mx-6 mt-3 mb-1 p-4 rounded-2xl bg-gradient-to-r from-neutral-900 via-indigo-950 to-neutral-900 border-2 border-indigo-500/50 text-white shadow-xl animate-in fade-in slide-in-from-top-2 duration-200 relative z-30">
+          <div className="shrink-0 mx-4 sm:mx-6 mt-3 mb-1 p-4 rounded-2xl bg-gradient-to-r from-neutral-900 via-indigo-950 to-neutral-900 border-2 border-indigo-500/50 text-white shadow-xl animate-in fade-in slide-in-from-top-2 duration-200 relative z-30">
             <div className="flex items-center justify-between gap-3 mb-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-5 h-5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
@@ -3064,13 +3016,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab 1: Groups Management Table & Sticky Promoter */}
         {activeTab === 'backgroundTasks' && (
-          <div className="p-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
             <BackgroundTasksManager />
           </div>
         )}
         
         {activeTab === 'groups' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
             
             {/* AdSense Safe Mode Status & Quick-Toggle Banner */}
             <div className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
@@ -3922,7 +3874,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab: AdSense Approval & Adult Content Filter */}
         {activeTab === 'adsenseSafety' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             
             {/* Header & Mode Switcher Card */}
             <div className={`p-6 rounded-3xl border transition-all ${
@@ -4116,7 +4068,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab: Promoted Groups (UPI) */}
         {activeTab === 'promotions' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
             <AdminPromotionsManager
               onGroupUpdated={(updatedGroup) => {
                 onUpdateGroup(updatedGroup);
@@ -4127,14 +4079,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab: Broadcast Push Notifications */}
         {activeTab === 'notifications' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
             <AdminNotificationsManager />
           </div>
         )}
 
         {/* Tab: Direct groups filter */}
         {activeTab === 'directFilter' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             
             {/* Header info banner with quick links */}
             <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-xs">
@@ -4479,7 +4431,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab: Custom User Credits Tool */}
         {activeTab === 'userCredits' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             <div className="p-6 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-teal-500/10 border border-emerald-500/20 shadow-sm space-y-2">
               <div className="flex items-center gap-2">
                 <Coins className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
@@ -4640,7 +4592,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab 2: Keyword Exclusion Box */}
         {activeTab === 'keywords' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             
             <div className="p-4 rounded-2xl bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200">
               <div className="flex items-center gap-2 mb-1">
@@ -4764,21 +4716,21 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab: Zero-Tolerance Restricted Keywords Moderation */}
         {activeTab === 'restrictedKeywords' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             <AdminRestrictedKeywordsManager />
           </div>
         )}
 
         {/* Tab: User Comments & Feedback Moderation */}
         {activeTab === 'comments' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             <AdminCommentsManager />
           </div>
         )}
 
         {/* Tab 3: Ad Boxes & Master Show/Hide Controls */}
         {activeTab === 'ads' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
             
             {/* MASTER GLOBAL AD VISIBILITY SWITCH BANNER */}
             <div className="p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-purple-500/15 border-2 border-amber-300 dark:border-amber-700/80 shadow-md">
@@ -5156,7 +5108,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Tab 4: 2-Step Verification (2FA Email OTP & Authenticator) */}
         {activeTab === 'twofactor' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-4xl mx-auto space-y-6">
             
             {/* Header banner */}
             <div className="p-5 rounded-3xl bg-gradient-to-r from-emerald-500/10 via-indigo-500/10 to-purple-500/10 border border-emerald-300 dark:border-emerald-800/80 shadow-sm flex items-start sm:items-center justify-between gap-4">
@@ -5251,7 +5204,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    One-time 6-digit passcode delivered to <strong>{AUTHORIZED_ADMIN_EMAIL}</strong> on every admin login. No mobile app setup needed.
+                    One-time 6-digit passcode delivered to <strong>the configured administrator email</strong> on every admin login. No mobile app setup needed.
                   </p>
                 </button>
 
@@ -5293,7 +5246,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   <div className="flex items-center gap-2 text-xs font-bold text-neutral-800 dark:text-neutral-200">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>Registered Admin Email:</span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400">{AUTHORIZED_ADMIN_EMAIL}</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400">Configured via server ADMIN_EMAIL</span>
                   </div>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
                     When logging in on <strong>/kiran8728</strong>, after entering your password, a dynamic 6-digit OTP code is instantly sent to your inbox. You can resend every 60 seconds with rate-limit protection.
@@ -5371,7 +5324,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       </button>
                     </div>
                     <p className="text-[10px] text-neutral-400 mt-1">
-                      In Google Authenticator, tap <strong>"+"</strong> &rarr; <strong>"Enter a setup key"</strong> &rarr; Account: <code>kirankumar8728@gmail.com</code> &rarr; Key type: <strong>Time-based</strong>.
+                      In Google Authenticator, tap <strong>"+"</strong> &rarr; <strong>"Enter a setup key"</strong> &rarr; Account: <code>GroupLinks Admin</code> &rarr; Key type: <strong>Time-based</strong>.
                     </p>
                   </div>
                 </div>
@@ -5491,12 +5444,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </div>
             </div>
 
+            </div>
           </div>
         )}
 
         {/* Tab: ads.txt Manager */}
         {activeTab === 'adsTxt' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-4xl mx-auto space-y-6">
             
             {/* Header banner */}
             <div className="p-5 rounded-3xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-emerald-500/10 border border-emerald-300 dark:border-emerald-800/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -5758,12 +5713,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </div>
             </form>
 
+            </div>
           </div>
         )}
 
         {/* Tab: Header & Footer Scripts / SEO & Tracking Verifications */}
         {activeTab === 'customScripts' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-4xl mx-auto space-y-6">
             
             <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200/60 dark:border-sky-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start sm:items-center gap-3">
@@ -6042,12 +5999,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
             </form>
 
+            </div>
           </div>
         )}
 
         {/* Tab 5: Security & Master Password */}
         {activeTab === 'security' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-2xl mx-auto space-y-6">
             
             <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 flex items-center gap-3">
               <KeyRound className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
@@ -6056,7 +6015,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   Primary Administrator Access & Credentials
                 </h4>
                 <p className="text-xs text-indigo-800 dark:text-indigo-300">
-                  Password reset OTP verification is bound strictly to: <strong>{AUTHORIZED_ADMIN_EMAIL}</strong>
+                  Password reset OTP verification is bound strictly to: <strong>the configured server ADMIN_EMAIL</strong>
                 </p>
               </div>
             </div>
@@ -6111,12 +6070,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
             </form>
 
+            </div>
           </div>
         )}
 
         {/* Tab: Backup & Restore Data */}
         {activeTab === 'backup' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-4xl mx-auto space-y-6">
             
             {/* Header info banner */}
             <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 flex items-start gap-3">
@@ -6420,150 +6381,17 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               <PushSubscriberBackupUtility />
             </div>
 
-          </div>
-        )}
-
-        {/* Tab: Platform Reward & Credit Settings */}
-        {activeTab === 'rewards' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
-            <div className="flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800 pb-4">
-              <div>
-                <h3 className="text-lg font-black text-neutral-900 dark:text-white flex items-center gap-2">
-                  <Coins className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                  <span>Platform Reward & Credit Configuration</span>
-                </h3>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                  Customize how many credits users earn for signups, upvotes, shares, ratings, comments, and referrals.
-                </p>
-              </div>
             </div>
-
-            {rewardSuccessMessage && (
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{rewardSuccessMessage}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveRewardSettings} className="space-y-5 bg-white dark:bg-neutral-900 p-6 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Signup Bonus Credits (+Default)</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Given on new user registration</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="1000"
-                    value={rewardSettings?.signupBonus ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, signupBonus: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Upvote Reward Credits</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Per community upvote</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={rewardSettings?.upvoteReward ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, upvoteReward: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Share Reward Credits</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Per community share</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={rewardSettings?.shareReward ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, shareReward: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Rating Reward Credits</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Per star review / rating</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={rewardSettings?.ratingReward ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, ratingReward: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Comment Reward Credits</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Per valid comment posted</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={rewardSettings?.commentReward ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, commentReward: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
-                    <span>Referral Reward Credits</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">Per successful referral signup</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={rewardSettings?.referralReward ?? ''}
-                    onChange={(e) => setRewardSettings(prev => ({ ...prev, referralReward: Number(e.target.value) }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-end">
-                <button
-                  type="submit"
-                  disabled={isSavingRewards}
-                  className="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
-                >
-                  {isSavingRewards ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Saving Changes...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>Save Reward Settings</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
         )}
+
+        {/* Tab: Platform Reward, Points Pricing & Payments Control Center */}
+        {activeTab === 'rewards' && <AdminRewardsPricingManager />}
 
         {/* Tab: Bulk Add & Auto Scrape Group Links */}
         {activeTab === 'bulkImport' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-5xl mx-auto space-y-6">
             
             {/* Header info banner */}
             <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-emerald-500/10 dark:from-indigo-950/60 dark:via-purple-950/60 dark:to-emerald-950/60 border border-indigo-200/80 dark:border-indigo-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
@@ -7168,12 +6996,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </div>
             )}
 
+            </div>
           </div>
         )}
 
         {/* Tab: DMCA Reviews & Copyright Takedowns */}
         {activeTab === 'dmcaReviews' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-6xl mx-auto space-y-6">
             <div className="space-y-2">
               <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
                 <ShieldAlert className="w-6 h-6 text-amber-500" />
@@ -7261,17 +7091,20 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 ))}
               </div>
             )}
+            </div>
           </div>
         )}
 
         {/* Tab: Health & Night-Time Automation Dashboard */}
         {activeTab === 'healthAutomation' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
-            <AdminHealthReport
-              adminAuthHeaders={getAdminAuthHeaders()}
-              onEditGroup={(g) => setEditingGroup(g)}
-              groupsList={groups}
-            />
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div className="max-w-6xl mx-auto space-y-6">
+              <AdminHealthReport
+                adminAuthHeaders={getAdminAuthHeaders()}
+                onEditGroup={(g) => setEditingGroup(g)}
+                groupsList={groups}
+              />
+            </div>
           </div>
         )}
 
@@ -7283,8 +7116,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Modal: Sticky Promotion Duration Picker */}
         {promotingGroup && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain my-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Pin className="w-5 h-5 text-amber-500 fill-amber-500" />
@@ -7371,8 +7204,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* 2-Step Verification Modal: Remove Sticky */}
         {unstickingGroup && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-            <div className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain my-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
               {/* Header */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -7558,8 +7391,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Modal: Reset Engagement Metrics (Upvotes, Joins & Shares to Zero) */}
         {showResetMetricsModal && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain my-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
               {/* Header */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -7763,8 +7596,8 @@ const EditGroupDialog: React.FC<EditGroupDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 bg-black/70 backdrop-blur-xs animate-in fade-in">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 bg-black/70 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain my-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="font-extrabold text-base text-neutral-900 dark:text-white">
             {isNew ? 'Add New Community' : 'Edit Community Details'}
@@ -8072,8 +7905,8 @@ const EditAdDialog: React.FC<EditAdDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 bg-black/70 backdrop-blur-xs animate-in fade-in">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 bg-black/70 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain my-auto bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="font-extrabold text-base text-neutral-900 dark:text-white">
             Configure Ad Placement & Code

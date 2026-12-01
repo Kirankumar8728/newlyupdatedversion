@@ -651,6 +651,7 @@ export interface SendGroupFeedbackEmailParams {
   userEmail?: string;
   userIp?: string;
   pageUrl?: string;
+  toEmail?: string;
 }
 
 const FEEDBACK_TYPE_LABELS: Record<string, { label: string; badgeColor: string; icon: string }> = {
@@ -670,7 +671,13 @@ const FEEDBACK_TYPE_LABELS: Record<string, { label: string; badgeColor: string; 
 export async function sendGroupFeedbackEmail(
   params: SendGroupFeedbackEmailParams
 ): Promise<EmailDispatchResult> {
-  const adminEmail = sanitizeKey(process.env.ADMIN_EMAIL) || 'kirankumar8728@gmail.com';
+  const adminEmail = sanitizeKey(params.toEmail) || sanitizeKey(process.env.ADMIN_EMAIL);
+  if (!adminEmail || !adminEmail.includes('@')) {
+    return {
+      success: false,
+      error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
+    };
+  }
   const typeMeta = FEEDBACK_TYPE_LABELS[params.feedbackType] || FEEDBACK_TYPE_LABELS.other;
   const groupLabel = params.groupTitle ? `[${params.groupPlatform?.toUpperCase() || 'Group'}] ${params.groupTitle}` : 'Community Directory Feedback';
   const subject = `${typeMeta.icon} [Feedback: ${typeMeta.label}] ${groupLabel}`;

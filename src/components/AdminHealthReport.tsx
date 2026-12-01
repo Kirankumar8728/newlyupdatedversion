@@ -25,6 +25,7 @@ import {
 import { Group } from '@/src/types';
 import { isExternalSocialCdn, sanitizeImageUrl } from '@/src/utils/helpers';
 import { unlinkGroupImageAction } from '@/src/app/actions/rescrape';
+import { getAdminSessionToken } from '@/src/utils/adminAuth';
 
 interface HealthAuditItem {
   id: string;
@@ -109,7 +110,7 @@ export function AdminHealthReport({ adminAuthHeaders, onEditGroup, groupsList = 
     }
     try {
       setUnlinkingId(groupIdOrSlug);
-      const res = await unlinkGroupImageAction(groupIdOrSlug, typeof window !== 'undefined' ? localStorage.getItem('admin_token') || 'kiran8728' : 'kiran8728');
+      const res = await unlinkGroupImageAction(groupIdOrSlug, getAdminSessionToken() || '');
       if (res.success) {
         showToast('Image successfully unlinked and reverted to fallback avatar.');
         fetchStatus();

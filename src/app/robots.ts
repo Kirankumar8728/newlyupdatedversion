@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        allow: ['/', '/api/sitemap.xml'],
         disallow: ['/admin', '/api/', '/internal', '/login', '/account'],
       },
       {
@@ -26,12 +26,13 @@ export default function robots(): MetadataRoute.Robots {
           'cohere-ai',
           'Bytespider',
         ],
-        allow: '/',
+        allow: ['/', '/api/sitemap.xml'],
         disallow: ['/admin', '/api/', '/internal', '/login', '/account'],
       },
     ],
     sitemap: [
       `${baseUrl}/sitemap.xml`,
+      `${baseUrl}/api/sitemap.xml`,
       `${baseUrl}/sitemaps/core/sitemap.xml`,
       `${baseUrl}/sitemaps/categories/sitemap.xml`,
       `${baseUrl}/sitemaps/groups/sitemap.xml`,

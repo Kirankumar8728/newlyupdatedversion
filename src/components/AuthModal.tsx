@@ -75,6 +75,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [signupBonus, setSignupBonus] = useState<number>(50);
 
   // Sync initial tab when changed
   useEffect(() => {
@@ -92,7 +93,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [referralCode]);
 
-  // Reset transient feedback when modal opens or closes
+  // Reset transient feedback when modal opens or closes & load live welcome signup bonus
   useEffect(() => {
     if (isOpen) {
       setError(null);
@@ -100,6 +101,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSuccessMsg(null);
       setIsLoading(false);
       setOtpSentMessage(null);
+      let active = true;
+      fetch('/api/settings/economy', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          if (active && d?.success && d?.rewards?.signupBonus !== undefined) {
+            setSignupBonus(Number(d.rewards.signupBonus));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
   }, [isOpen]);
 
@@ -362,7 +375,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {authMode === 'register' ? 'Create Your Account' : authMode.startsWith('forgot') ? 'Reset Password' : 'Sign in to GroupLinks'}
               </h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                {authMode === 'register' ? 'Register in seconds & get 5 bonus credits' : authMode.startsWith('forgot') ? 'Verify via OTP email code' : 'Access your dashboard, bookmarks & credits'}
+                {authMode === 'register'
+                  ? signupBonus > 0
+                    ? `Register in seconds & get ${signupBonus} welcome bonus credits`
+                    : 'Register in seconds to manage your groups & bookmarks'
+                  : authMode.startsWith('forgot')
+                  ? 'Verify via OTP email code'
+                  : 'Access your dashboard, bookmarks & credits'}
               </p>
             </div>
           </div>
@@ -408,7 +427,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     }}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-xs transition-all cursor-pointer mt-1"
                   >
-                    <span>Create Account for {loginEmail || 'free'} (+5 Credits) →</span>
+                    <span>Create Account for {loginEmail || 'free'}{signupBonus > 0 ? ` (+${signupBonus} Credits)` : ''} →</span>
                   </button>
                 )}
                 {error.includes('Incorrect password') && (
@@ -476,9 +495,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   }`}
                 >
                   <span>Register</span>
-                  <span className="text-[9px] px-1.5 py-0.5 bg-emerald-500 text-white rounded-full font-extrabold">
-                    +5 Credits
-                  </span>
+                  {signupBonus > 0 && (
+                    <span className="text-[9px] px-1.5 py-0.5 bg-emerald-500 text-white rounded-full font-extrabold">
+                      +{signupBonus} Credits
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -704,7 +725,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ) : regOtpSent ? (
                       <>
                         <Check className="w-4 h-4" />
-                        <span>Verify OTP &amp; Create Account (+5 Free Credits)</span>
+                        <span>Verify OTP &amp; Create Account{signupBonus > 0 ? ` (+${signupBonus} Free Credits)` : ''}</span>
                       </>
                     ) : (
                       <>

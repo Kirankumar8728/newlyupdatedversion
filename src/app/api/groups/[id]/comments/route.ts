@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addGroupComment, getGroupComments, getGroupById, logGroupAction } from '@/src/lib/groups-dal';
+import { addGroupComment, getGroupComments, getGroupById, logGroupAction, sanitizeCommentForPublic } from '@/src/lib/groups-dal';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
 import { recordCreditTransaction, getPlatformRewardSettings } from '@/src/lib/user-dal';
 import { checkRateLimitAsync, rateLimitResponse, getClientIp } from '@/src/lib/rate-limit';
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     return NextResponse.json({
       success: true,
-      comment: newComment,
+      comment: sanitizeCommentForPublic(newComment),
       comments: allComments,
       commentsCount: allComments.length,
       creditReward,

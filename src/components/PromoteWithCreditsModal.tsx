@@ -39,6 +39,7 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
   onOpenBuyPoints,
   initialPlanId
 }) => {
+  const [plans, setPlans] = useState<BoostPlan[]>(BOOST_PLANS);
   const [selectedPlan, setSelectedPlan] = useState<BoostPlan>(() => {
     if (initialPlanId) {
       const found = BOOST_PLANS.find(p => p.id === initialPlanId);
@@ -51,17 +52,26 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialPlanId) {
-      const found = BOOST_PLANS.find(p => p.id === initialPlanId);
-      if (found) setSelectedPlan(found);
-    }
+    if (!isOpen) return;
+    fetch('/api/settings/economy', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(data => {
+        if (data?.success && Array.isArray(data.boostPlans) && data.boostPlans.length > 0) {
+          setPlans(data.boostPlans);
+          setSelectedPlan(prev => {
+            const targetId = initialPlanId || prev?.id;
+            return data.boostPlans.find((p: BoostPlan) => p.id === targetId) || data.boostPlans[0];
+          });
+        }
+      })
+      .catch(() => {});
   }, [initialPlanId, isOpen]);
 
   if (!isOpen) return null;
 
-  const creditCost = selectedPlan.price;
+  const creditCost = selectedPlan.creditCost ?? selectedPlan.price;
   const hasEnoughCredits = userCredits >= creditCost;
-  const remainingCreditsAfter = userCredits - creditCost;
+  const remainingCreditsAfter = Math.round((userCredits - creditCost) * 100) / 100;
 
   const handlePromote = async () => {
     const token = getStoredSessionToken();
@@ -199,9 +209,10 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
               </label>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {BOOST_PLANS.map((plan) => {
+                {plans.map((plan) => {
                   const isSelected = selectedPlan.id === plan.id;
-                  const canAfford = userCredits >= plan.price;
+                  const planCreditCost = plan.creditCost ?? plan.price;
+                  const canAfford = userCredits >= planCreditCost;
 
                   return (
                     <button
@@ -236,7 +247,7 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
                       <div className="flex items-center justify-between pt-2 border-t border-neutral-100 dark:border-neutral-700/60 text-xs">
                         <div className="flex items-center gap-1 font-mono font-bold text-indigo-600 dark:text-indigo-400">
                           <Coins className="w-3.5 h-3.5" />
-                          <span>{plan.price} Credits</span>
+                          <span>{planCreditCost} Credits</span>
                         </div>
                         {!canAfford && (
                           <span className="text-[10px] text-rose-500 font-medium">Need more credits</span>

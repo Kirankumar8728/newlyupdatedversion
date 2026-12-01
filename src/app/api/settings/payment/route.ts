@@ -34,6 +34,11 @@ async function handleAdminUpdate(req: NextRequest) {
       whatsappNumber,
       paymentInstructions,
       enabledMethods,
+      currencyCode,
+      currencySymbol,
+      enableManualUpi,
+      enableCreditsCheckout,
+      enableCashfreeGateway,
     } = body || {};
 
     if (upiId !== undefined && typeof upiId === 'string' && upiId.trim().length > 0 && !upiId.includes('@')) {
@@ -60,6 +65,11 @@ async function handleAdminUpdate(req: NextRequest) {
       whatsappNumber,
       paymentInstructions,
       enabledMethods,
+      currencyCode,
+      currencySymbol,
+      enableManualUpi,
+      enableCreditsCheckout,
+      enableCashfreeGateway,
     });
 
     await logAdminAction(

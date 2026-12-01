@@ -19,9 +19,9 @@ import {
   CheckCheck,
   QrCode
 } from 'lucide-react';
-import { POINTS_PACKAGES, PointsPackage, calculateCustomPoints } from '../utils/pointsPackages';
+import { POINTS_PACKAGES, PointsPackage } from '../utils/pointsPackages';
 import { fireConfetti } from '../utils/confetti';
-import { UserProfile } from '../types/user';
+import { UserProfile, CustomPointsConfig } from '../types/user';
 import { QRCodeSVG } from 'qrcode.react';
 
 interface BuyPointsModalProps {
@@ -55,13 +55,26 @@ export const BuyPointsModal: React.FC<BuyPointsModalProps> = ({
   const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
   const [customInr, setCustomInr] = useState<number>(250);
 
-  // Dynamic payment settings from Master Admin Panel
+  // Dynamic packages, custom conversion config, and payment settings from Master Admin Panel
+  const [packages, setPackages] = useState<PointsPackage[]>(POINTS_PACKAGES);
+  const [customPointsCfg, setCustomPointsCfg] = useState<CustomPointsConfig>({
+    minAmount: 20,
+    pointsPerUnit: 1,
+    tiers: [
+      { minAmount: 80, bonusPercent: 15 },
+      { minAmount: 150, bonusPercent: 20 },
+      { minAmount: 350, bonusPercent: 30 },
+      { minAmount: 800, bonusPercent: 40 },
+    ],
+  });
   const [paymentConfig, setPaymentConfig] = useState({
     paymentMethodLabel: 'UPI QR / Direct UPI',
     upiId: DEFAULT_UPI_ID,
     upiPayeeName: 'GroupLinks',
     whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
     paymentInstructions: 'Scan QR with Any UPI App (GPay / PhonePe / Paytm / BHIM)',
+    currencySymbol: '₹',
+    currencyCode: 'INR',
   });
 
   // User input fields
@@ -97,17 +110,27 @@ export const BuyPointsModal: React.FC<BuyPointsModalProps> = ({
         setSelectedPackageId(initialPackageId);
         setIsCustomAmount(false);
       }
-      fetch('/api/settings/payment', { cache: 'no-store' })
+      fetch('/api/settings/economy', { cache: 'no-store' })
         .then(r => r.json())
         .then(data => {
-          if (data?.success && data.settings) {
-            setPaymentConfig({
-              paymentMethodLabel: data.settings.paymentMethodLabel || 'UPI QR / Direct UPI',
-              upiId: data.settings.upiId || DEFAULT_UPI_ID,
-              upiPayeeName: data.settings.upiPayeeName || 'GroupLinks',
-              whatsappNumber: data.settings.whatsappNumber || DEFAULT_WHATSAPP_NUMBER,
-              paymentInstructions: data.settings.paymentInstructions || 'Scan QR with Any UPI App (GPay / PhonePe / Paytm / BHIM)',
-            });
+          if (data?.success) {
+            if (Array.isArray(data.pointsPackages) && data.pointsPackages.length > 0) {
+              setPackages(data.pointsPackages);
+            }
+            if (data.customPoints) {
+              setCustomPointsCfg(data.customPoints);
+            }
+            if (data.payment) {
+              setPaymentConfig({
+                paymentMethodLabel: data.payment.paymentMethodLabel || 'UPI QR / Direct UPI',
+                upiId: data.payment.upiId || DEFAULT_UPI_ID,
+                upiPayeeName: data.payment.upiPayeeName || 'GroupLinks',
+                whatsappNumber: data.payment.whatsappNumber || DEFAULT_WHATSAPP_NUMBER,
+                paymentInstructions: data.payment.paymentInstructions || 'Scan QR with Any UPI App (GPay / PhonePe / Paytm / BHIM)',
+                currencySymbol: data.payment.currencySymbol || '₹',
+                currencyCode: data.payment.currencyCode || 'INR',
+              });
+            }
           }
         })
         .catch(() => {});
@@ -116,7 +139,7 @@ export const BuyPointsModal: React.FC<BuyPointsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const selectedPack = POINTS_PACKAGES.find(p => p.id === selectedPackageId) || POINTS_PACKAGES[1];
+  const selectedPack = packages.find(p => p.id === selectedPackageId) || packages[1] || packages[0];
 
   let price = selectedPack.price;
   let basePoints = selectedPack.points;
@@ -125,12 +148,18 @@ export const BuyPointsModal: React.FC<BuyPointsModalProps> = ({
   let packageName = selectedPack.name;
 
   if (isCustomAmount) {
-    const calc = calculateCustomPoints(customInr);
-    price = Math.max(20, Math.floor(customInr));
-    basePoints = calc.points;
-    bonusPoints = calc.bonusPoints;
-    totalPoints = calc.totalPoints;
-    packageName = `Custom Pack (₹${price})`;
+    const safeAmount = Math.max(customPointsCfg.minAmount || 20, Math.floor(customInr || 0));
+    const computedBase = Math.round(safeAmount * (customPointsCfg.pointsPerUnit || 1) * 100) / 100;
+    let bonusPercent = 0;
+    for (const t of customPointsCfg.tiers || []) {
+      if (safeAmount >= t.minAmount) bonusPercent = t.bonusPercent;
+    }
+    const computedBonus = Math.round(computedBase * (bonusPercent / 100));
+    price = safeAmount;
+    basePoints = computedBase;
+    bonusPoints = computedBonus;
+    totalPoints = Math.round((computedBase + computedBonus) * 100) / 100;
+    packageName = `Custom Pack (${paymentConfig.currencySymbol}${price})`;
   }
 
   const activeUpiId = paymentConfig.upiId;
@@ -462,7 +491,7 @@ I have made the payment of ₹${price} via ${paymentConfig.paymentMethodLabel} (
 
               {!isCustomAmount ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {POINTS_PACKAGES.map((pkg) => {
+                  {packages.map((pkg) => {
                     const isSelected = selectedPackageId === pkg.id;
                     return (
                       <div
@@ -509,7 +538,7 @@ I have made the payment of ₹${price} via ${paymentConfig.paymentMethodLabel} (
 
                           <div className="text-right">
                             <div className="text-lg font-black text-neutral-900 dark:text-white font-mono">
-                              ₹{pkg.price}
+                              {paymentConfig.currencySymbol}{pkg.price}
                             </div>
                             {pkg.savingsPercentage > 0 && (
                               <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold block">
@@ -538,14 +567,14 @@ I have made the payment of ₹${price} via ${paymentConfig.paymentMethodLabel} (
                 <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                      Enter Rupee Amount (Min ₹20):
+                      Enter Amount (Min {paymentConfig.currencySymbol}{customPointsCfg.minAmount}):
                     </label>
                     <div className="relative flex items-center">
-                      <span className="absolute left-3 text-neutral-400 font-mono font-bold text-sm">₹</span>
+                      <span className="absolute left-3 text-neutral-400 font-mono font-bold text-sm">{paymentConfig.currencySymbol}</span>
                       <input
                         id="custom-points-inr-input"
                         type="number"
-                        min={20}
+                        min={customPointsCfg.minAmount}
                         max={50000}
                         value={customInr}
                         onChange={(e) => setCustomInr(Math.max(20, Number(e.target.value) || 20))}

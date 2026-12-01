@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/src/lib/auth-helpers';
-import { getPointsPackageById, calculateCustomPoints } from '@/src/utils/pointsPackages';
+import {
+  getDynamicPointsPackageById,
+  calculateDynamicCustomPoints,
+  getDynamicCustomPointsConfig,
+} from '@/src/lib/economy-settings';
 import { checkRateLimitAsync, rateLimitResponse } from '@/src/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -40,8 +44,10 @@ export async function POST(req: NextRequest) {
     let totalPoints = 0;
     let packageName = 'Custom Points Pack';
 
+    const customCfg = getDynamicCustomPointsConfig();
+
     if (packageId) {
-      const pack = getPointsPackageById(packageId);
+      const pack = getDynamicPointsPackageById(packageId);
       if (!pack) {
         return NextResponse.json(
           { success: false, error: 'Selected points package does not exist.' },
@@ -53,8 +59,8 @@ export async function POST(req: NextRequest) {
       bonusPoints = pack.bonusPoints;
       totalPoints = pack.points + pack.bonusPoints;
       packageName = pack.name;
-    } else if (customAmount && Number(customAmount) >= 20) {
-      const calc = calculateCustomPoints(Number(customAmount));
+    } else if (customAmount && Number(customAmount) >= customCfg.minAmount) {
+      const calc = calculateDynamicCustomPoints(Number(customAmount));
       price = Math.floor(Number(customAmount));
       basePoints = calc.points;
       bonusPoints = calc.bonusPoints;
@@ -62,7 +68,7 @@ export async function POST(req: NextRequest) {
       packageName = `Custom Pack (${price} INR)`;
     } else {
       return NextResponse.json(
-        { success: false, error: 'Invalid points package or custom amount (minimum ₹20).' },
+        { success: false, error: `Invalid points package or custom amount (minimum ₹${customCfg.minAmount}).` },
         { status: 400 }
       );
     }

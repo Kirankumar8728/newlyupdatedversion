@@ -5,6 +5,7 @@ import {
   LANGUAGES,
   REGIONS,
   categoryToSlug,
+  tagToSlug,
   generateSlug,
   isAdultGroup,
   getHourlyDeterministicRandom,
@@ -17,8 +18,10 @@ import { getPool, queryRows, executeDml } from '@/src/lib/db';
 export { getPool, queryRows, executeDml };
 import { mapMysqlRowToGroup } from './db-mappers';
 import { resolveValidGroupImage } from '@/src/utils/categoryImages';
-import { isAdultContentHidden } from '@/src/lib/content-settings';
+import { isAdultContentHidden, isAdultKeywordOrTag } from '@/src/lib/content-settings';
 import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
+import { getVisibleTaxonomyCategories, resolveCategoryFromSlug } from '@/src/lib/taxonomy';
+import { maskEmail } from '@/src/utils/moderation';
 import {
   queryGroups as getGroupsFromStore,
   getStats as getStatsFromStore,
@@ -104,6 +107,7 @@ export interface GetGroupsOptions {
   rankOptimizedOnly?: boolean;
   memberRange?: string;
   cardFieldsOnly?: boolean;
+  includePrivateFields?: boolean;
 }
 
 export interface PaginatedGroupsResult {
@@ -224,9 +228,48 @@ export function parseMysqlGroupRow(row: any): Group {
  * Projects essential fields for card rendering, excluding large text fields
  * to save memory and bandwidth.
  */
+export function sanitizeCommentForPublic(c: GroupComment): GroupComment {
+  const masked = c.maskedEmail || (c.email ? maskEmail(c.email) : '');
+  return {
+    id: c.id,
+    groupId: c.groupId,
+    name: c.name,
+    email: '',
+    maskedEmail: masked,
+    comment: c.comment,
+    createdAt: c.createdAt,
+  };
+}
+
+export function sanitizeGroupForPublic(
+  group: Group,
+  options?: { isAdmin?: boolean }
+): Group {
+  if (!group || options?.isAdmin) return group;
+  const {
+    authorEmail,
+    dmcaClaimantEmail,
+    dmcaClaimantName,
+    dmcaReason,
+    dmcaClaimantAt,
+    originalImageUrl,
+    metadataFetchError,
+    submittedByIpHash,
+    submitted_by_ip_hash,
+    ...rest
+  } = group as any;
+
+  return {
+    ...rest,
+    comments: Array.isArray(rest.comments)
+      ? rest.comments.map((c: GroupComment) => sanitizeCommentForPublic(c))
+      : rest.comments,
+  } as Group;
+}
+
 export function projectEssentialCardFields(group: Group): Group {
   return {
-    ...group,
+    ...sanitizeGroupForPublic(group),
     description: group.description ? (group.description.length > 200 ? group.description.slice(0, 200) + '...' : group.description) : '',
     rulesSummary: '',
     comments: [],
@@ -447,18 +490,24 @@ export async function getGroups(options: GetGroupsOptions = {}): Promise<Paginat
   const mysqlResult = await fetchGroupsFromMySQL(safeOptions);
   if (mysqlResult && mysqlResult.groups.length > 0) {
     await checkDmcaTimeout(mysqlResult.groups);
-    mysqlResult.groups = onAdultSubdomain
+    const filtered = onAdultSubdomain
       ? mysqlResult.groups.filter(g => isAdultGroup(g))
       : mysqlResult.groups.filter(g => !isAdultGroup(g));
+    mysqlResult.groups = options.includePrivateFields
+      ? filtered
+      : filtered.map(g => sanitizeGroupForPublic(g));
     return mysqlResult;
   }
 
   const storeResult = await getGroupsFromStore(safeOptions as any);
   if (storeResult && storeResult.groups.length > 0) {
     await checkDmcaTimeout(storeResult.groups);
-    storeResult.groups = onAdultSubdomain
+    const filtered = onAdultSubdomain
       ? storeResult.groups.filter(g => isAdultGroup(g))
       : storeResult.groups.filter(g => !isAdultGroup(g));
+    storeResult.groups = options.includePrivateFields
+      ? filtered
+      : filtered.map(g => sanitizeGroupForPublic(g));
   }
   return storeResult;
 }
@@ -527,7 +576,10 @@ export async function findDuplicateGroupInDb(
 /**
  * Get a single group by its ID or URL slug using raw MySQL query.
  */
-export async function getGroupBySlug(idOrSlug: string): Promise<Group | null> {
+export async function getGroupBySlug(
+  idOrSlug: string,
+  options?: { includePrivateFields?: boolean }
+): Promise<Group | null> {
   if (!idOrSlug) return null;
   const clean = idOrSlug.trim();
   let decoded = clean;
@@ -581,7 +633,7 @@ export async function getGroupBySlug(idOrSlug: string): Promise<Group | null> {
         })
         .catch(() => {});
     }
-    return storeHit;
+    return options?.includePrivateFields ? storeHit : sanitizeGroupForPublic(storeHit);
   }
 
   // 4. Return null if not found in database or store.
@@ -616,14 +668,11 @@ export async function getActiveGroupsCount(): Promise<number> {
   return store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g))).length;
 }
 
-/**
- * Paginated query for an exact sitemap chunk (e.g. limit 20,000, offset).
- * Fetches only the minimal fields needed for sitemaps with an enforceable limit & offset.
- */
-export async function getActiveGroupsForSitemapChunk(offset: number, limit: number): Promise<Array<{
+export interface SitemapGroupEntry {
   id: string;
   slug: string;
   platform: string;
+  category?: string;
   updatedAt?: string;
   publishedAt?: string;
   createdAt?: string;
@@ -631,9 +680,47 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
   title: string;
   featured?: boolean;
   isSticky?: boolean;
+  isPromoted?: boolean;
   isDailyTopRanked?: boolean;
   customTags?: string[];
-}>> {
+}
+
+export interface SitemapTaxonomyEntry {
+  name: string;
+  slug: string;
+  count: number;
+  lastModified?: string;
+}
+
+export interface DynamicSitemapData {
+  groups: SitemapGroupEntry[];
+  categories: SitemapTaxonomyEntry[];
+  tags: SitemapTaxonomyEntry[];
+  isAdultSubdomain: boolean;
+}
+
+function parseCustomTagsColumn(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(t => String(t).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(t => String(t).trim()).filter(Boolean);
+      }
+    } catch {
+      return raw.split(',').map(t => t.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+/**
+ * Paginated query for an exact sitemap chunk (e.g. limit 20,000, offset).
+ * Fetches only the minimal fields needed for sitemaps with an enforceable limit & offset.
+ */
+export async function getActiveGroupsForSitemapChunk(offset: number, limit: number): Promise<SitemapGroupEntry[]> {
   const safeLimit = Math.max(1, Math.min(25000, limit));
   const safeOffset = Math.max(0, offset);
   const onAdultSubdomain = await isAdultSubdomainRequest();
@@ -641,7 +728,7 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
   const pool = getPool();
   if (pool) {
     try {
-      let whereCond = 'WHERE (is_active = 1 OR is_active IS NULL)';
+      let whereCond = "WHERE (isActive = 1 OR isActive IS NULL) AND (isExpired = 0 OR isExpired IS NULL) AND (status IS NULL OR status != 'rejected')";
       if (onAdultSubdomain) {
         whereCond += " AND (isNsfw = 1 OR LOWER(category) IN ('adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'))";
       } else {
@@ -649,52 +736,49 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
       }
 
       const sql = `
-        SELECT id, slug, platform, updated_at, published_at, created_at, image_url, title, is_featured, is_sticky, customTags
+        SELECT id, slug, platform, category, updatedAt, publishedAt, createdAt, imageUrl, title, featured, isSticky, isPromoted, customTags
         FROM groups_dir
         ${whereCond}
         ORDER BY id ASC
         LIMIT ? OFFSET ?
       `;
-      const res: any = await executeWithTimeout(pool.query(sql, [safeLimit, safeOffset]), 3000);
+      const res: any = await executeWithTimeout(pool.query(sql, [safeLimit, safeOffset]), 5000);
       if (res && Array.isArray(res) && res[0] && Array.isArray(res[0])) {
-        return res[0].map((row: any) => {
-          let customTags: string[] = [];
-          if (Array.isArray(row.customTags)) {
-            customTags = row.customTags;
-          } else if (typeof row.customTags === 'string') {
-            try {
-              const parsed = JSON.parse(row.customTags);
-              customTags = Array.isArray(parsed) ? parsed : [];
-            } catch {
-              customTags = [];
-            }
-          }
-          return {
-            id: String(row.id),
-            slug: row.slug || String(row.id),
-            platform: row.platform || 'whatsapp',
-            updatedAt: row.updated_at,
-            publishedAt: row.published_at,
-            createdAt: row.created_at,
-            imageUrl: row.image_url,
-            title: row.title || 'Community',
-            featured: Boolean(row.is_featured),
-            isSticky: Boolean(row.is_sticky),
-            customTags,
-          };
-        });
+        return res[0].map((row: any) => ({
+          id: String(row.id),
+          slug: row.slug || String(row.id),
+          platform: row.platform || 'whatsapp',
+          category: row.category || undefined,
+          updatedAt: row.updatedAt || row.updated_at,
+          publishedAt: row.publishedAt || row.published_at,
+          createdAt: row.createdAt || row.created_at,
+          imageUrl: row.imageUrl || row.image_url,
+          title: row.title || 'Community',
+          featured: Boolean(row.featured ?? row.is_featured),
+          isSticky: Boolean(row.isSticky ?? row.is_sticky),
+          isPromoted: Boolean(row.isPromoted ?? row.is_promoted),
+          customTags: parseCustomTagsColumn(row.customTags ?? row.tags),
+        }));
       }
     } catch {}
   }
 
-  // Fallback to in-memory store
+  // Fallback to disk / in-memory store
   const store = getGroupsDatabase();
-  const active = store.filter(g => g && g.isActive !== false && (g as any).is_active !== false && (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g)));
+  const active = store.filter(g =>
+    g &&
+    g.isActive !== false &&
+    (g as any).is_active !== false &&
+    !g.isExpired &&
+    g.status !== 'rejected' &&
+    (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g))
+  );
   const sliced = active.slice(safeOffset, safeOffset + safeLimit);
   return sliced.map(g => ({
     id: g.id,
     slug: g.slug || g.id,
     platform: g.platform || 'whatsapp',
+    category: g.category,
     updatedAt: g.updatedAt,
     publishedAt: g.publishedAt,
     createdAt: g.createdAt,
@@ -702,8 +786,114 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
     title: g.title,
     featured: g.featured,
     isSticky: g.isSticky,
+    isPromoted: g.isPromoted,
     isDailyTopRanked: g.isDailyTopRanked,
+    customTags: Array.isArray(g.customTags) ? g.customTags : [],
   }));
+}
+
+/**
+ * Queries ALL active groups from the database (MySQL in paginated chunks or local store)
+ * and aggregates distinct active categories and tags with counts & lastModified timestamps
+ * for /api/sitemap.xml.
+ */
+export async function getDynamicSitemapData(): Promise<DynamicSitemapData> {
+  const onAdultSubdomain = await isAdultSubdomainRequest();
+  const hideAdult = !onAdultSubdomain && isAdultContentHidden();
+
+  const allGroups: SitemapGroupEntry[] = [];
+  const chunkSize = 25000;
+  const maxChunks = 20; // up to 500,000 groups safely
+
+  for (let chunkIdx = 0; chunkIdx < maxChunks; chunkIdx++) {
+    const chunk = await getActiveGroupsForSitemapChunk(chunkIdx * chunkSize, chunkSize);
+    if (!chunk || chunk.length === 0) break;
+    allGroups.push(...chunk);
+    if (chunk.length < chunkSize) break;
+  }
+
+  const categoryMap = new Map<string, SitemapTaxonomyEntry>();
+  const tagMap = new Map<string, SitemapTaxonomyEntry>();
+
+  // Seed visible taxonomy categories on main domain so all active category hubs are discoverable
+  // (Adult / 18+ stays strictly isolated to adult.grouplinks.app)
+  if (!onAdultSubdomain) {
+    for (const taxCat of getVisibleTaxonomyCategories()) {
+      if (taxCat.slug === 'adult-18') continue;
+      categoryMap.set(taxCat.slug, {
+        name: taxCat.name,
+        slug: taxCat.slug,
+        count: 0,
+      });
+    }
+  }
+
+  for (const group of allGroups) {
+    const groupLastModRaw = group.updatedAt || group.publishedAt || group.createdAt;
+    const groupLastModMs = groupLastModRaw ? new Date(groupLastModRaw).getTime() : NaN;
+    const groupLastModIso = !isNaN(groupLastModMs) ? new Date(groupLastModMs).toISOString() : undefined;
+
+    // Aggregate Category
+    if (group.category && group.category.trim()) {
+      const resolved = resolveCategoryFromSlug(group.category.trim());
+      const catName = resolved ? resolved.category.name : group.category.trim();
+      const catSlug = resolved ? resolved.category.slug : categoryToSlug(catName);
+
+      if (catSlug && (!hideAdult || catSlug !== 'adult-18')) {
+        const existing = categoryMap.get(catSlug);
+        if (existing) {
+          existing.count += 1;
+          if (groupLastModIso && (!existing.lastModified || groupLastModIso > existing.lastModified)) {
+            existing.lastModified = groupLastModIso;
+          }
+        } else {
+          categoryMap.set(catSlug, {
+            name: catName,
+            slug: catSlug,
+            count: 1,
+            lastModified: groupLastModIso,
+          });
+        }
+      }
+    }
+
+    // Aggregate Tags
+    if (Array.isArray(group.customTags)) {
+      for (const rawTag of group.customTags) {
+        const cleanDisplay = String(rawTag || '').trim().replace(/^#+/, '');
+        if (!cleanDisplay || cleanDisplay.length < 2) continue;
+        if (hideAdult && isAdultKeywordOrTag(cleanDisplay)) continue;
+
+        const tSlug = tagToSlug(cleanDisplay);
+        if (!tSlug || tSlug.length < 2) continue;
+
+        const existingTag = tagMap.get(tSlug);
+        if (existingTag) {
+          existingTag.count += 1;
+          if (groupLastModIso && (!existingTag.lastModified || groupLastModIso > existingTag.lastModified)) {
+            existingTag.lastModified = groupLastModIso;
+          }
+        } else {
+          tagMap.set(tSlug, {
+            name: cleanDisplay,
+            slug: tSlug,
+            count: 1,
+            lastModified: groupLastModIso,
+          });
+        }
+      }
+    }
+  }
+
+  const categories = Array.from(categoryMap.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const tags = Array.from(tagMap.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  return {
+    groups: allGroups,
+    categories,
+    tags,
+    isAdultSubdomain: onAdultSubdomain,
+  };
 }
 
 /**
@@ -1193,8 +1383,12 @@ export async function addGroupComment(groupId: string, name: string, comment: st
   return addGroupCommentInStore(groupId, { name, email: email || 'user@example.com', comment });
 }
 
-export function getGroupComments(groupId: string): GroupComment[] {
-  return getGroupCommentsFromStore(groupId);
+export function getGroupComments(
+  groupId: string,
+  options?: { includePrivateFields?: boolean }
+): GroupComment[] {
+  const comments = getGroupCommentsFromStore(groupId);
+  return options?.includePrivateFields ? comments : comments.map(sanitizeCommentForPublic);
 }
 
 export async function deleteGroupComment(groupId?: string, commentId?: string): Promise<boolean> {
@@ -1230,9 +1424,9 @@ export async function getLeaderboardData(category?: string): Promise<{ topUpvote
 
       if (upvotedRows?.length > 0) {
         return {
-          topUpvoted: upvotedRows.map(parseMysqlGroupRow),
-          topJoined: joinedRows.map(parseMysqlGroupRow),
-          topRated: ratedRows.map(parseMysqlGroupRow),
+          topUpvoted: upvotedRows.map((r: any) => sanitizeGroupForPublic(parseMysqlGroupRow(r))),
+          topJoined: joinedRows.map((r: any) => sanitizeGroupForPublic(parseMysqlGroupRow(r))),
+          topRated: ratedRows.map((r: any) => sanitizeGroupForPublic(parseMysqlGroupRow(r))),
         };
       }
     } catch {}
@@ -1250,9 +1444,9 @@ export async function getLeaderboardData(category?: string): Promise<{ topUpvote
     list = list.filter(g => !isAdultGroup(g));
   }
 
-  const topUpvoted = [...list].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0)).slice(0, 10);
-  const topJoined = [...list].sort((a, b) => (b.clicks || 0) - (a.clicks || 0)).slice(0, 10);
-  const topRated = [...list].sort((a, b) => (b.ratingCount || 0) - (a.ratingCount || 0)).slice(0, 10);
+  const topUpvoted = [...list].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0)).slice(0, 10).map(g => sanitizeGroupForPublic(g));
+  const topJoined = [...list].sort((a, b) => (b.clicks || 0) - (a.clicks || 0)).slice(0, 10).map(g => sanitizeGroupForPublic(g));
+  const topRated = [...list].sort((a, b) => (b.ratingCount || 0) - (a.ratingCount || 0)).slice(0, 10).map(g => sanitizeGroupForPublic(g));
 
   return { topUpvoted, topJoined, topRated };
 }
@@ -1455,8 +1649,8 @@ export async function get24HourTrending(
         const minutesLeft = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
 
         return {
-          groups: rankedGroups,
-          champion: rankedGroups[0] || null,
+          groups: rankedGroups.map(g => sanitizeGroupForPublic(g) as Group & { rank24h: number; score24h: number }),
+          champion: rankedGroups[0] ? sanitizeGroupForPublic(rankedGroups[0]) : null,
           cycleExpiration: {
             expiresAt,
             expiresIso: expiresAt.toISOString(),
@@ -1472,7 +1666,12 @@ export async function get24HourTrending(
     }
   }
 
-  return get24HourLeaderboardFromStore(platform, limit);
+  const fallbackStore24 = await get24HourLeaderboardFromStore(platform, limit);
+  return {
+    ...fallbackStore24,
+    groups: fallbackStore24.groups.map(g => sanitizeGroupForPublic(g) as Group & { rank24h: number; score24h: number }),
+    champion: fallbackStore24.champion ? sanitizeGroupForPublic(fallbackStore24.champion) : null,
+  };
 }
 
 export const get24HourTrendingGroups = get24HourTrending;
@@ -1608,8 +1807,8 @@ export async function get7DayTrending(
       }
 
       return {
-        groups: rankedGroups,
-        champion: rankedGroups[0] || null,
+        groups: rankedGroups.map(g => sanitizeGroupForPublic(g) as Group & { rank7d: number; score7d: number }),
+        champion: rankedGroups[0] ? sanitizeGroupForPublic(rankedGroups[0]) : null,
         totalContenders: rankedGroups.length,
       };
     } catch (err: any) {
@@ -1619,8 +1818,8 @@ export async function get7DayTrending(
 
   const fallback24 = await get24HourLeaderboardFromStore(platform, limit);
   return {
-    groups: fallback24.groups.map(g => ({ ...g, rank7d: g.rank24h, score7d: g.score24h })),
-    champion: fallback24.champion,
+    groups: fallback24.groups.map(g => ({ ...sanitizeGroupForPublic(g), rank7d: g.rank24h, score7d: g.score24h }) as Group & { rank7d: number; score7d: number }),
+    champion: fallback24.champion ? sanitizeGroupForPublic(fallback24.champion) : null,
     totalContenders: fallback24.totalContenders,
   };
 }
@@ -1729,7 +1928,7 @@ export async function getRelatedGroups(group: Group, limit = 6): Promise<Group[]
         3000
       );
       if (rows && rows.length > 0) {
-        return rows.map(parseMysqlGroupRow);
+        return rows.map((r: any) => sanitizeGroupForPublic(parseMysqlGroupRow(r)));
       }
     } catch {}
   }
@@ -1765,25 +1964,75 @@ export const addCustomTag = addCustomTagToGroup;
 
 export function getAllIndexableTags(): { name: string; slug: string; count: number; lastModified?: string }[] {
   const now = new Date().toISOString();
-  return [
-    { name: 'Crypto', slug: 'crypto', count: 120, lastModified: now },
-    { name: 'Coding', slug: 'coding', count: 95, lastModified: now },
-    { name: 'Gaming', slug: 'gaming', count: 180, lastModified: now },
-    { name: 'Anime', slug: 'anime', count: 140, lastModified: now },
-    { name: 'Jobs', slug: 'jobs', count: 85, lastModified: now },
-    { name: 'Startups', slug: 'startups', count: 70, lastModified: now },
-    { name: 'Language Exchange', slug: 'language-exchange', count: 65, lastModified: now },
-    { name: 'Memes', slug: 'memes', count: 210, lastModified: now },
-  ];
+  const hideAdult = isAdultContentHidden();
+  const store = getGroupsDatabase();
+  const tagMap = new Map<string, { name: string; slug: string; count: number; lastModified?: string }>();
+
+  for (const g of store) {
+    if (!g || g.isActive === false || (g as any).is_active === false || g.isExpired || g.status === 'rejected') continue;
+    if (hideAdult && isAdultGroup(g)) continue;
+    const modRaw = g.updatedAt || g.publishedAt || g.createdAt;
+    const modMs = modRaw ? new Date(modRaw).getTime() : NaN;
+    const modIso = !isNaN(modMs) ? new Date(modMs).toISOString() : now;
+
+    if (Array.isArray(g.customTags)) {
+      for (const raw of g.customTags) {
+        const clean = String(raw || '').trim().replace(/^#+/, '');
+        if (!clean || clean.length < 2) continue;
+        if (hideAdult && isAdultKeywordOrTag(clean)) continue;
+        const slug = tagToSlug(clean);
+        if (!slug || slug.length < 2) continue;
+        const existing = tagMap.get(slug);
+        if (existing) {
+          existing.count += 1;
+          if (!existing.lastModified || modIso > existing.lastModified) {
+            existing.lastModified = modIso;
+          }
+        } else {
+          tagMap.set(slug, { name: clean, slug, count: 1, lastModified: modIso });
+        }
+      }
+    }
+  }
+
+  return Array.from(tagMap.values()).sort((a, b) => b.count - a.count);
 }
 
 export function getAllIndexableCategories(): { name: string; slug: string; count?: number; lastModified?: string }[] {
-  return CATEGORIES.filter(c => c !== 'Adult / 18+').map(name => ({
-    name,
-    slug: categoryToSlug(name),
-    count: 25,
-    lastModified: new Date().toISOString(),
-  }));
+  const now = new Date().toISOString();
+  const hideAdult = isAdultContentHidden();
+  const store = getGroupsDatabase();
+  const catMap = new Map<string, { name: string; slug: string; count: number; lastModified?: string }>();
+
+  for (const cat of getVisibleTaxonomyCategories()) {
+    catMap.set(cat.slug, { name: cat.name, slug: cat.slug, count: 0, lastModified: now });
+  }
+
+  for (const g of store) {
+    if (!g || g.isActive === false || (g as any).is_active === false || g.isExpired || g.status === 'rejected') continue;
+    if (hideAdult && isAdultGroup(g)) continue;
+    if (!g.category) continue;
+    const resolved = resolveCategoryFromSlug(g.category);
+    const name = resolved ? resolved.category.name : g.category;
+    const slug = resolved ? resolved.category.slug : categoryToSlug(g.category);
+    if (hideAdult && slug === 'adult-18') continue;
+
+    const modRaw = g.updatedAt || g.publishedAt || g.createdAt;
+    const modMs = modRaw ? new Date(modRaw).getTime() : NaN;
+    const modIso = !isNaN(modMs) ? new Date(modMs).toISOString() : now;
+
+    const existing = catMap.get(slug);
+    if (existing) {
+      existing.count += 1;
+      if (!existing.lastModified || modIso > existing.lastModified) {
+        existing.lastModified = modIso;
+      }
+    } else {
+      catMap.set(slug, { name, slug, count: 1, lastModified: modIso });
+    }
+  }
+
+  return Array.from(catMap.values()).sort((a, b) => b.count - a.count);
 }
 
 export function getAllIndexableCountries(): { name: string; code: string; slug: string; count?: number; lastModified?: string }[] {
