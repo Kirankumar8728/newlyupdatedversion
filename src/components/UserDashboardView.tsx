@@ -665,10 +665,10 @@ export const UserDashboardView: React.FC<UserDashboardViewProps> = ({
   };
 
   return (
-    <div className="w-full bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-white pb-20 flex flex-col min-h-screen">
+    <div className="w-full flex-1 min-h-0 h-full bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-white flex flex-col overflow-hidden">
       
       {/* Top Banner Ribbon */}
-      <div className="border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-30 shadow-xs">
+      <div className="shrink-0 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between py-4 gap-4">
             
@@ -813,7 +813,8 @@ export const UserDashboardView: React.FC<UserDashboardViewProps> = ({
       </div>
 
       {/* Main Content Area */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6 w-full flex-1">
+      <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-16 space-y-6 w-full">
         
         {toast && (
           <div
@@ -1871,6 +1872,7 @@ export const UserDashboardView: React.FC<UserDashboardViewProps> = ({
           </div>
         )}
 
+        </div>
       </div>
 
       {/* Modals & Popups */}

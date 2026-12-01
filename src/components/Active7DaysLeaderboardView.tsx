@@ -448,7 +448,7 @@ export const Active7DaysLeaderboardView: React.FC<Active7DaysLeaderboardViewProp
       )}
 
       {isUserDashboardOpen && currentUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex flex-col bg-slate-950">
+        <div className="fixed inset-0 z-50 h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col bg-neutral-50 dark:bg-neutral-950">
           <UserDashboardView
             initialUser={currentUser}
             onNavigateHome={() => setIsUserDashboardOpen(false)}

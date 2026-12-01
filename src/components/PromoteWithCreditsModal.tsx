@@ -132,7 +132,7 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
-        <div className="p-6 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
+        <div className="shrink-0 p-6 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <Zap className="w-6 h-6" />
@@ -155,7 +155,7 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
         </div>
 
         {/* User Balance Banner */}
-        <div className="px-6 py-3 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/50 dark:border-amber-900/40 flex items-center justify-between">
+        <div className="shrink-0 px-6 py-3 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/50 dark:border-amber-900/40 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
             <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <span>Your Available Balance:</span>
@@ -202,7 +202,7 @@ export const PromoteWithCreditsModal: React.FC<PromoteWithCreditsModalProps> = (
             </button>
           </div>
         ) : (
-          <div className="p-6 overflow-y-auto space-y-4 flex-1">
+          <div className="p-6 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0">
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                 Select Promotion Duration & Tier:

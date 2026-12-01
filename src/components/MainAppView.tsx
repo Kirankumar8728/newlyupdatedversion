@@ -1481,13 +1481,13 @@ export function MainAppView({
       {/* User Account & Credits Dashboard */}
       {isUserDashboardOpen && currentUser && (
         <div 
-          className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-md p-2 sm:p-4 md:p-6 flex items-start justify-center cursor-pointer"
+          className="fixed inset-0 z-50 overflow-hidden bg-black/80 backdrop-blur-md p-2 sm:p-4 md:p-6 flex items-center justify-center cursor-pointer"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsUserDashboardOpen(false);
           }}
         >
           <div 
-            className="w-full max-w-5xl my-4 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-neutral-200 dark:border-neutral-800 cursor-default"
+            className="w-full max-w-5xl h-[92dvh] max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-neutral-200 dark:border-neutral-800 cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
             <UserDashboardView

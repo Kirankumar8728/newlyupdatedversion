@@ -1870,7 +1870,7 @@ export const SubmitGroupView = () => {
       )}
 
       {isUserDashboardOpen && currentUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex flex-col bg-slate-950 animate-in slide-in-from-right duration-300">
+        <div className="fixed inset-0 z-50 h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col bg-neutral-50 dark:bg-neutral-950 animate-in slide-in-from-right duration-300">
           <UserDashboardView
             initialUser={currentUser}
             onNavigateHome={() => setIsUserDashboardOpen(false)}

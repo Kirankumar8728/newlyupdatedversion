@@ -929,16 +929,19 @@ export const Active24HoursLeaderboardView: React.FC<Active24HoursLeaderboardView
 
       {/* User Dashboard */}
       {isUserDashboardOpen && currentUser && (
-        <div className="fixed inset-0 z-50 bg-neutral-950/80 backdrop-blur-sm overflow-y-auto p-4 sm:p-6 flex items-center justify-center">
-          <div className="relative w-full max-w-4xl bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl">
-            <button
-              onClick={() => setIsUserDashboardOpen(false)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
-            >
-              ✕
-            </button>
+        <div
+          className="fixed inset-0 z-50 bg-neutral-950/80 backdrop-blur-sm overflow-hidden p-2 sm:p-6 flex items-center justify-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsUserDashboardOpen(false);
+          }}
+        >
+          <div
+            className="relative w-full max-w-5xl h-[92dvh] max-h-[92dvh] flex flex-col bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <UserDashboardView
               initialUser={currentUser}
+              onClose={() => setIsUserDashboardOpen(false)}
               onNavigateHome={() => setIsUserDashboardOpen(false)}
               onLogout={() => {
                 if (typeof setUser === 'function') setUser(null);
