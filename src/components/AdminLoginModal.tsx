@@ -27,7 +27,9 @@ import {
   requestPasswordReset, 
   confirmPasswordReset,
   getResetRateLimitStatus,
-  isAdultAdminPortal
+  isAdultAdminPortal,
+  checkAdminSetupStatus,
+  submitAdminInitialSetup
 } from '../utils/adminAuth';
 
 interface AdminLoginModalProps {
@@ -42,9 +44,16 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onLoginSuccess,
 }) => {
   const isAdultPortal = isAdultAdminPortal();
-  // Views: 'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify'
-  const [view, setView] = useState<'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify'>('login_credentials');
+  // Views: 'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify' | 'first_run_setup'
+  const [view, setView] = useState<'login_credentials' | 'login_email_otp' | 'forgot_request' | 'forgot_verify' | 'first_run_setup'>('login_credentials');
   
+  // First-run setup state (only active when server env has no admin credentials configured yet)
+  const [setupEmail, setSetupEmail] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [isSubmittingSetup, setIsSubmittingSetup] = useState(false);
+
   // Login credentials state
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -59,6 +68,48 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [loginCooldown, setLoginCooldown] = useState(0);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    checkAdminSetupStatus().then((status) => {
+      if (!cancelled && status.needsSetup) {
+        setView('first_run_setup');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  const handleFirstRunSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSetupError(null);
+    if (!setupEmail.trim() || !setupEmail.includes('@')) {
+      setSetupError('Please enter a valid administrator email address.');
+      return;
+    }
+    if (!setupPassword || setupPassword.length < 6) {
+      setSetupError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (setupPassword !== setupConfirmPassword) {
+      setSetupError('Passwords do not match.');
+      return;
+    }
+    setIsSubmittingSetup(true);
+    try {
+      const res = await submitAdminInitialSetup(setupEmail.trim(), setupPassword);
+      if (res.success) {
+        onLoginSuccess();
+        onClose();
+      } else {
+        setSetupError(res.error || 'Failed to complete administrator setup.');
+      }
+    } finally {
+      setIsSubmittingSetup(false);
+    }
+  };
 
   // Direct passwordless Email OTP Login via Resend API
   const handleDirectEmailOtpLogin = async () => {
@@ -297,6 +348,100 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         </button>
 
         <div className="mt-4">
+          {/* VIEW 0: One-Time First-Run Setup (shown only when env credentials are not yet configured) */}
+          {view === 'first_run_setup' && (
+            <div>
+              <div className="flex items-center gap-3 mb-5">
+                <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center shadow-inner ${
+                  isAdultPortal
+                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
+                    : 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
+                }`}>
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white">
+                    {isAdultPortal ? 'Claim Adult Admin Portal' : 'Claim Admin Portal'}
+                  </h2>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    One-time setup before server environment credentials are configured.
+                  </p>
+                </div>
+              </div>
+
+              {setupError && (
+                <div className="mb-4 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{setupError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleFirstRunSetupSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                    Administrator Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={setupEmail}
+                      onChange={(e) => setSetupEmail(e.target.value)}
+                      placeholder="Enter administrator email"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm bg-neutral-50 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                    Create Admin Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={setupPassword}
+                      onChange={(e) => setSetupPassword(e.target.value)}
+                      placeholder="Min 6 characters"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm bg-neutral-50 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                    Confirm Admin Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={setupConfirmPassword}
+                      onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm bg-neutral-50 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingSetup}
+                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-sm shadow-md shadow-indigo-600/25 transition-all flex items-center justify-center gap-2"
+                >
+                  <span>{isSubmittingSetup ? 'Configuring Portal...' : 'Complete Setup & Enter Portal'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          )}
+
           {/* VIEW 1: Primary Username & Password Login */}
           {view === 'login_credentials' && (
             <div>

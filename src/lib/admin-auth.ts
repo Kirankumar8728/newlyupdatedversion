@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { sendOtpEmail } from './email';
 import { maskEmail } from '../utils/moderation';
+import { getServerEnv } from './env-loader';
 
 export type AdminPortalScope = 'main' | 'adult';
 
@@ -91,19 +92,72 @@ export function getAdminCookieName(scope: AdminPortalScope = 'main'): string {
   return scope === 'adult' ? 'gl_adult_admin_session' : 'gl_admin_session';
 }
 
+const ADMIN_BOOTSTRAP_FILE = path.join(process.cwd(), '.data', 'admin-bootstrap.json');
+
+interface ClaimedPortalAdmin {
+  email: string;
+  username: string;
+  passwordHash: string;
+  claimedAt: string;
+}
+
+interface PersistedAdminBootstrapFile {
+  main?: ClaimedPortalAdmin;
+  adult?: ClaimedPortalAdmin;
+}
+
+function readAdminBootstrapFile(): PersistedAdminBootstrapFile {
+  try {
+    if (fs.existsSync(ADMIN_BOOTSTRAP_FILE)) {
+      const raw = fs.readFileSync(ADMIN_BOOTSTRAP_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+function writeAdminBootstrapFile(data: PersistedAdminBootstrapFile): void {
+  const dir = path.dirname(ADMIN_BOOTSTRAP_FILE);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(ADMIN_BOOTSTRAP_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+function hashAdminPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyAdminPasswordScrypt(password: string, storedHash: string): boolean {
+  try {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+    const [, salt, expectedHex] = parts;
+    const actualBuf = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    return actualBuf.length === expectedBuf.length && crypto.timingSafeEqual(actualBuf, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
 export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
-  const mainEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const mainUsername = (process.env.ADMIN_USERNAME || '').trim().toLowerCase() || 'admin';
-  const mainPassword = (process.env.ADMIN_PASSWORD || '').trim();
-  const mainTotp = (process.env.ADMIN_TOTP_SECRET || '').trim();
-  const mainBackup = parseBackupCodes(process.env.ADMIN_BACKUP_CODES);
+  const mainEmail = getServerEnv('ADMIN_EMAIL').toLowerCase();
+  const mainUsername = getServerEnv('ADMIN_USERNAME').toLowerCase() || 'admin';
+  const mainPassword = getServerEnv('ADMIN_PASSWORD');
+  const mainTotp = getServerEnv('ADMIN_TOTP_SECRET');
+  const mainBackup = parseBackupCodes(getServerEnv('ADMIN_BACKUP_CODES'));
+
+  const bootstrap = readAdminBootstrapFile();
+  const claimed = scope === 'adult' ? bootstrap.adult : bootstrap.main;
 
   if (scope === 'adult') {
-    const adultEmail = (process.env.ADULT_ADMIN_EMAIL || '').trim().toLowerCase() || mainEmail;
-    const adultUsername = (process.env.ADULT_ADMIN_USERNAME || '').trim().toLowerCase() || mainUsername;
-    const adultPassword = (process.env.ADULT_ADMIN_PASSWORD || '').trim() || mainPassword;
-    const adultTotp = (process.env.ADULT_ADMIN_TOTP_SECRET || '').trim() || mainTotp;
-    const adultBackupParsed = parseBackupCodes(process.env.ADULT_ADMIN_BACKUP_CODES);
+    const adultEmail = getServerEnv('ADULT_ADMIN_EMAIL').toLowerCase() || mainEmail || claimed?.email || '';
+    const adultUsername = getServerEnv('ADULT_ADMIN_USERNAME').toLowerCase() || mainUsername || claimed?.username || 'admin';
+    const adultPassword = getServerEnv('ADULT_ADMIN_PASSWORD') || mainPassword;
+    const adultTotp = getServerEnv('ADULT_ADMIN_TOTP_SECRET') || mainTotp;
+    const adultBackupParsed = parseBackupCodes(getServerEnv('ADULT_ADMIN_BACKUP_CODES'));
     const adultBackup = adultBackupParsed.length > 0 ? adultBackupParsed : mainBackup;
 
     return {
@@ -111,6 +165,7 @@ export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
       email: adultEmail,
       username: adultUsername,
       password: adultPassword,
+      passwordHash: adultPassword ? '' : claimed?.passwordHash || '',
       totpSecret: adultTotp,
       backupCodes: adultBackup,
       cookieName: 'gl_adult_admin_session',
@@ -119,14 +174,72 @@ export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
   }
   return {
     scope: 'main' as const,
-    email: mainEmail,
-    username: mainUsername,
+    email: mainEmail || claimed?.email || '',
+    username: mainUsername || claimed?.username || 'admin',
     password: mainPassword,
+    passwordHash: mainPassword ? '' : claimed?.passwordHash || '',
     totpSecret: mainTotp,
     backupCodes: mainBackup,
     cookieName: 'gl_admin_session',
     label: 'GroupLinks',
   };
+}
+
+/**
+ * Returns true only when no server env admin credentials exist AND no one-time bootstrap claim
+ * has been saved yet for the requested portal.
+ */
+export function needsAdminSetupServer(scope: AdminPortalScope = 'main'): boolean {
+  const cfg = getPortalAdminConfig(scope);
+  return !cfg.email && !cfg.password && !cfg.passwordHash;
+}
+
+/**
+ * One-time atomic first-run admin setup when server env vars are unconfigured.
+ * Permanently locks once claimed or whenever environment credentials are present.
+ */
+export function claimAdminSetupServer(
+  emailInput: string,
+  passwordInput: string,
+  scope: AdminPortalScope = 'main'
+): { success: boolean; token?: string; error?: string } {
+  if (!needsAdminSetupServer(scope)) {
+    return {
+      success: false,
+      error: 'Administrator account is already configured for this portal.',
+    };
+  }
+
+  const cleanEmail = (emailInput || '').trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { success: false, error: 'Please enter a valid administrator email address.' };
+  }
+
+  if (!passwordInput || passwordInput.length < 6) {
+    return { success: false, error: 'Password must be at least 6 characters long.' };
+  }
+
+  const current = readAdminBootstrapFile();
+  if ((scope === 'adult' && current.adult) || (scope === 'main' && current.main)) {
+    return { success: false, error: 'Administrator account is already claimed for this portal.' };
+  }
+
+  const record: ClaimedPortalAdmin = {
+    email: cleanEmail,
+    username: 'admin',
+    passwordHash: hashAdminPasswordScrypt(passwordInput),
+    claimedAt: new Date().toISOString(),
+  };
+
+  if (scope === 'adult') {
+    current.adult = record;
+  } else {
+    current.main = record;
+  }
+  writeAdminBootstrapFile(current);
+
+  const token = createAdminSessionToken(scope);
+  return { success: true, token };
 }
 
 /**
@@ -490,7 +603,7 @@ export function verifyAdminPrimaryCredentialsServer(
   const cfg = getPortalAdminConfig(scope);
   const effectivePassword = globalForAdminAuth._adminCustomPassword?.[scope] || cfg.password;
 
-  if (!effectivePassword) {
+  if (!effectivePassword && !cfg.passwordHash) {
     return {
       success: false,
       requires2FA: false,
@@ -512,11 +625,15 @@ export function verifyAdminPrimaryCredentialsServer(
     return { success: false, requires2FA: false, error: 'Please enter your administrator password.' };
   }
 
-  const attemptBuf = Buffer.from(passwordAttempt);
-  const targetBuf = Buffer.from(effectivePassword);
-
-  const isPasswordMatch =
-    attemptBuf.length === targetBuf.length && crypto.timingSafeEqual(attemptBuf, targetBuf);
+  let isPasswordMatch = false;
+  if (effectivePassword) {
+    const attemptBuf = Buffer.from(passwordAttempt);
+    const targetBuf = Buffer.from(effectivePassword);
+    isPasswordMatch =
+      attemptBuf.length === targetBuf.length && crypto.timingSafeEqual(attemptBuf, targetBuf);
+  } else if (cfg.passwordHash) {
+    isPasswordMatch = verifyAdminPasswordScrypt(passwordAttempt, cfg.passwordHash);
+  }
 
   if (!isPasswordMatch) {
     return { success: false, requires2FA: false, error: 'Incorrect administrator password.' };

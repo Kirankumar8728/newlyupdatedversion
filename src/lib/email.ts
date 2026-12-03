@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
 import { maskEmail } from '../utils/moderation';
+import { getServerEnv } from './env-loader';
 
 export interface SendOtpEmailParams {
   to: string;
@@ -97,7 +98,7 @@ async function sendViaResend(params: {
   // 1. Explicit verified sender from RESEND_FROM or params.from
   // 2. GroupLinks <onboarding@resend.dev>
   // 3. onboarding@resend.dev
-  const customFrom = sanitizeKey(process.env.RESEND_FROM) || sanitizeKey(params.from) || sanitizeKey(process.env.SMTP_FROM);
+  const customFrom = sanitizeKey(getServerEnv('RESEND_FROM')) || sanitizeKey(params.from) || sanitizeKey(getServerEnv('SMTP_FROM'));
   const candidateSenders: string[] = [];
   
   if (customFrom && !customFrom.includes('onboarding@resend.dev')) {
@@ -203,19 +204,20 @@ async function sendViaResend(params: {
  * Automatically defaults to Hostinger SMTP (smtp.hostinger.com:465) when Hostinger email is detected.
  */
 function getSmtpConfig() {
-  const user = sanitizeKey(process.env.SMTP_USER || process.env.SMTP_USERNAME || process.env.EMAIL_SERVER_USER);
-  const pass = sanitizeKey(process.env.SMTP_PASS || process.env.SMTP_PASSWORD || process.env.EMAIL_SERVER_PASSWORD);
+  const user = sanitizeKey(getServerEnv('SMTP_USER') || getServerEnv('SMTP_USERNAME') || getServerEnv('EMAIL_SERVER_USER'));
+  const pass = sanitizeKey(getServerEnv('SMTP_PASS') || getServerEnv('SMTP_PASSWORD') || getServerEnv('EMAIL_SERVER_PASSWORD'));
   
-  let host = sanitizeKey(process.env.SMTP_HOST || process.env.EMAIL_SERVER_HOST);
+  let host = sanitizeKey(getServerEnv('SMTP_HOST') || getServerEnv('EMAIL_SERVER_HOST'));
   if (!host && user && (user.includes('grouplinks.app') || user.includes('hostinger'))) {
     host = 'smtp.hostinger.com';
   } else if (!host && pass) {
     host = 'smtp.hostinger.com';
   }
 
-  const rawPort = process.env.SMTP_PORT || process.env.EMAIL_SERVER_PORT;
+  const rawPort = getServerEnv('SMTP_PORT') || getServerEnv('EMAIL_SERVER_PORT');
   const port = parseInt(rawPort || (host === 'smtp.hostinger.com' ? '465' : '587'), 10);
-  const secure = process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === 'true' : (port === 465);
+  const envSecure = getServerEnv('SMTP_SECURE');
+  const secure = envSecure !== '' ? envSecure === 'true' : (port === 465);
 
   if (!host || !user || !pass) {
     return null;
@@ -485,7 +487,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
   const cleanTo = to.trim().toLowerCase();
   const brandPrefix = portalLabel ? `[${portalLabel}]` : '[GroupLinks]';
 
-  const defaultFrom = sanitizeKey(process.env.HOSTINGER_FROM) || sanitizeKey(process.env.RESEND_FROM) || sanitizeKey(process.env.SMTP_FROM) || sanitizeKey(process.env.EMAIL_FROM) || 'GroupLinks <noreply@grouplinks.app>';
+  const defaultFrom = sanitizeKey(getServerEnv('HOSTINGER_FROM')) || sanitizeKey(getServerEnv('RESEND_FROM')) || sanitizeKey(getServerEnv('SMTP_FROM')) || sanitizeKey(getServerEnv('EMAIL_FROM')) || 'GroupLinks <noreply@grouplinks.app>';
   const subject = type === 'admin_login'
     ? `${brandPrefix} Admin Portal 2FA Verification Code: ${code}`
     : type === 'admin_reset'
@@ -504,8 +506,8 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
   const providerErrors: string[] = [];
 
   // 1. Hostinger Mail REST API Engine (https://api.mail.hostinger.com)
-  const hostingerToken = sanitizeKey(process.env.HOSTINGER_MAIL_API_TOKEN) || sanitizeKey(process.env.HOSTINGER_API_KEY) || sanitizeKey(process.env.HOSTINGER_API_TOKEN);
-  const hostingerMailboxId = sanitizeKey(process.env.HOSTINGER_MAILBOX_ID) || sanitizeKey(process.env.HOSTINGER_MAILBOX_RESOURCE_ID);
+  const hostingerToken = sanitizeKey(getServerEnv('HOSTINGER_MAIL_API_TOKEN') || getServerEnv('HOSTINGER_API_KEY') || getServerEnv('HOSTINGER_API_TOKEN'));
+  const hostingerMailboxId = sanitizeKey(getServerEnv('HOSTINGER_MAILBOX_ID') || getServerEnv('HOSTINGER_MAILBOX_RESOURCE_ID'));
 
   if (hostingerToken && hostingerMailboxId) {
     console.log(`[Email - Hostinger] Dispatching OTP email to ${cleanTo} via Hostinger Mail API (${type})...`);
@@ -564,7 +566,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
     }
   }
 
-  const resendKey = sanitizeKey(process.env.RESEND_API_KEY);
+  const resendKey = sanitizeKey(getServerEnv('RESEND_API_KEY'));
 
   // 3. Resend API Engine (if configured)
   if (resendKey) {
@@ -587,7 +589,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
   }
 
   // 4. Fallback: Try SendGrid API if configured
-  const sendgridKey = sanitizeKey(process.env.SENDGRID_API_KEY);
+  const sendgridKey = sanitizeKey(getServerEnv('SENDGRID_API_KEY'));
   if (sendgridKey) {
     console.log(`[Email] Dispatching fallback to ${cleanTo} via SendGrid...`);
     const sgResult = await sendViaSendGrid({
@@ -673,7 +675,7 @@ const FEEDBACK_TYPE_LABELS: Record<string, { label: string; badgeColor: string; 
 export async function sendGroupFeedbackEmail(
   params: SendGroupFeedbackEmailParams
 ): Promise<EmailDispatchResult> {
-  const adminEmail = sanitizeKey(params.toEmail) || sanitizeKey(process.env.ADMIN_EMAIL);
+  const adminEmail = sanitizeKey(params.toEmail) || sanitizeKey(getServerEnv('ADMIN_EMAIL'));
   if (!adminEmail || !adminEmail.includes('@')) {
     return {
       success: false,
@@ -684,9 +686,9 @@ export async function sendGroupFeedbackEmail(
   const groupLabel = params.groupTitle ? `[${params.groupPlatform?.toUpperCase() || 'Group'}] ${params.groupTitle}` : 'Community Directory Feedback';
   const subject = `${typeMeta.icon} [Feedback: ${typeMeta.label}] ${groupLabel}`;
 
-  const defaultFrom = sanitizeKey(process.env.SMTP_FROM) ||
-    sanitizeKey(process.env.HOSTINGER_FROM) ||
-    sanitizeKey(process.env.RESEND_FROM) ||
+  const defaultFrom = sanitizeKey(getServerEnv('SMTP_FROM')) ||
+    sanitizeKey(getServerEnv('HOSTINGER_FROM')) ||
+    sanitizeKey(getServerEnv('RESEND_FROM')) ||
     'GroupLinks <noreply@grouplinks.app>';
 
   const timestamp = new Date().toUTCString();

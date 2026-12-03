@@ -287,6 +287,58 @@ export async function verifyAdminSessionWithServer(): Promise<boolean> {
   }
 }
 
+export async function checkAdminSetupStatus(): Promise<{ needsSetup: boolean }> {
+  try {
+    const res = await fetch('/api/admin/auth/setup', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: getPortalHeaders(),
+      cache: 'no-store',
+    });
+    const parsed = await safeParseApiResponse<{ needsSetup?: boolean }>(res);
+    return { needsSetup: Boolean(parsed.ok && parsed.data?.needsSetup) };
+  } catch {
+    return { needsSetup: false };
+  }
+}
+
+export async function submitAdminInitialSetup(
+  email: string,
+  password: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/setup', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    const parsed = await safeParseApiResponse<any>(res);
+    const data = parsed.data;
+    if (!parsed.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || parsed.error || 'Failed to complete administrator setup.',
+      };
+    }
+    if (data.token) {
+      setAdminLoginSession(data.token);
+    } else {
+      setAdminLoginSession(true);
+    }
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Setup request failed.',
+    };
+  }
+}
+
 export function setAdminLoginSession(tokenOrBool: string | boolean): void {
   if (typeof window === 'undefined') return;
   try {
