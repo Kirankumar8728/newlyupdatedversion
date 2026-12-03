@@ -1,167 +1,110 @@
 {
-  "components/GroupDetailPage.tsx -> ./AdminDashboardModal": {
-    "id": 92089,
-    "files": [
-      "static/chunks/530-f6e159131a95bd2d.js",
-      "static/chunks/2998-ac6c779918c95d80.js",
-      "static/chunks/2089-aeb148dd439cb2b4.js",
-      "static/chunks/5700.2fad24a7a4306387.js"
-    ]
-  },
-  "components/GroupDetailPage.tsx -> ./AdminLoginModal": {
-    "id": 24720,
-    "files": [
-      "static/chunks/4720-27b614773dbd2042.js",
-      "static/chunks/5867.f5e86200371432e7.js"
-    ]
-  },
-  "components/GroupDetailPage.tsx -> ./AuthModal": {
-    "id": 25998,
-    "files": [
-      "static/chunks/5998-cb907aaf9515d056.js"
-    ]
-  },
-  "components/GroupDetailPage.tsx -> ./BoostPaymentModal": {
-    "id": 87067,
-    "files": [
-      "static/chunks/6986-ac8868bf5188fab7.js",
-      "static/chunks/7067.e11786cc4c555c71.js"
-    ]
-  },
-  "components/GroupDetailPage.tsx -> ./GroupFeedbackModal": {
-    "id": 32187,
-    "files": [
-      "static/chunks/2187.eeaf0a894e8b0d12.js"
-    ]
-  },
-  "components/GroupDetailPage.tsx -> ./UserDashboardView": {
-    "id": 27406,
-    "files": [
-      "static/chunks/6986-ac8868bf5188fab7.js",
-      "static/chunks/9610-abe86191c4660890.js",
-      "static/chunks/5405-a70c564624644c5b.js",
-      "static/chunks/7406-fbaaa06645486f43.js"
-    ]
-  },
   "components/MainAppView.tsx -> ./AdminDashboardModal": {
-    "id": 92089,
+    "id": "components/MainAppView.tsx -> ./AdminDashboardModal",
     "files": [
-      "static/chunks/530-f6e159131a95bd2d.js",
-      "static/chunks/2998-ac6c779918c95d80.js",
-      "static/chunks/2089-aeb148dd439cb2b4.js",
-      "static/chunks/7362.d2cd15967f39145f.js"
+      "static/chunks/_app-pages-browser_src_components_AdminDashboardModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./AdminLoginModal": {
-    "id": 24720,
+    "id": "components/MainAppView.tsx -> ./AdminLoginModal",
     "files": [
-      "static/chunks/4720-27b614773dbd2042.js",
-      "static/chunks/3406.d4250b74c8b5bf8f.js"
+      "static/chunks/_app-pages-browser_src_components_AdminLoginModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./AdultConsentModal": {
-    "id": 4086,
+    "id": "components/MainAppView.tsx -> ./AdultConsentModal",
     "files": [
-      "static/chunks/4086.57dacaf3f890ab40.js"
+      "static/chunks/_app-pages-browser_src_components_AdultConsentModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./AuthModal": {
-    "id": 25998,
+    "id": "components/MainAppView.tsx -> ./AuthModal",
     "files": [
-      "static/chunks/5998-cb907aaf9515d056.js",
-      "static/chunks/3664.aaa50e8537a4794f.js"
+      "static/chunks/_app-pages-browser_src_components_AuthModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./BookmarksDrawer": {
-    "id": 87543,
+    "id": "components/MainAppView.tsx -> ./BookmarksDrawer",
     "files": [
-      "static/chunks/7543.809dba99febe43c7.js"
+      "static/chunks/_app-pages-browser_src_components_BookmarksDrawer_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./BoostPaymentModal": {
-    "id": 87067,
+    "id": "components/MainAppView.tsx -> ./BoostPaymentModal",
     "files": [
-      "static/chunks/6986-ac8868bf5188fab7.js",
-      "static/chunks/7067.e11786cc4c555c71.js",
-      "static/chunks/717.7fd7f507b760f3d5.js"
+      "static/chunks/_app-pages-browser_src_components_BoostPaymentModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./ClaimCommunityModal": {
-    "id": 45405,
+    "id": "components/MainAppView.tsx -> ./ClaimCommunityModal",
     "files": [
-      "static/chunks/5405-a70c564624644c5b.js"
+      "static/chunks/_app-pages-browser_src_components_ClaimCommunityModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./GroupListView": {
-    "id": 80801,
+    "id": "components/MainAppView.tsx -> ./GroupListView",
     "files": [
-      "static/chunks/801.f732abbcfdd0d833.js"
+      "static/chunks/_app-pages-browser_src_components_GroupListView_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./KeywordFilterSettingsModal": {
-    "id": 64738,
+    "id": "components/MainAppView.tsx -> ./KeywordFilterSettingsModal",
     "files": [
-      "static/chunks/4738.0e86e3163ac1a4f6.js"
+      "static/chunks/_app-pages-browser_src_components_KeywordFilterSettingsModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./LeaderboardView": {
-    "id": 98345,
+    "id": "components/MainAppView.tsx -> ./LeaderboardView",
     "files": [
-      "static/chunks/8345.cfbeef3fcbb65723.js"
+      "static/chunks/_app-pages-browser_src_components_LeaderboardView_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./MassDeleteConfirmationModal": {
-    "id": 12998,
+    "id": "components/MainAppView.tsx -> ./MassDeleteConfirmationModal",
     "files": [
-      "static/chunks/2998-ac6c779918c95d80.js"
+      "static/chunks/_app-pages-browser_src_components_MassDeleteConfirmationModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./PromoteWithCreditsModal": {
-    "id": 79610,
+    "id": "components/MainAppView.tsx -> ./PromoteWithCreditsModal",
     "files": [
-      "static/chunks/9610-abe86191c4660890.js",
-      "static/chunks/6983.f74c632fdd8219c5.js"
+      "static/chunks/_app-pages-browser_src_components_PromoteWithCreditsModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./SubmitPromotionProofModal": {
-    "id": 66633,
+    "id": "components/MainAppView.tsx -> ./SubmitPromotionProofModal",
     "files": [
-      "static/chunks/6633.086e8479838e7a81.js"
+      "static/chunks/_app-pages-browser_src_components_SubmitPromotionProofModal_tsx.js"
     ]
   },
   "components/MainAppView.tsx -> ./UserDashboardView": {
-    "id": 27406,
+    "id": "components/MainAppView.tsx -> ./UserDashboardView",
     "files": [
-      "static/chunks/6986-ac8868bf5188fab7.js",
-      "static/chunks/9610-abe86191c4660890.js",
-      "static/chunks/5405-a70c564624644c5b.js",
-      "static/chunks/7406-fbaaa06645486f43.js",
-      "static/chunks/3098.7fd7f507b760f3d5.js"
+      "static/chunks/_app-pages-browser_src_components_UserDashboardView_tsx.js"
     ]
   },
   "lib/metadata-scraper.ts -> ./scrapers/discord": {
-    "id": 3864,
+    "id": "lib/metadata-scraper.ts -> ./scrapers/discord",
     "files": [
-      "static/chunks/3864.f30b43632c40aab8.js"
+      "static/chunks/_app-pages-browser_src_lib_scrapers_discord_ts.js"
     ]
   },
   "lib/metadata-scraper.ts -> ./scrapers/reddit": {
-    "id": 22372,
+    "id": "lib/metadata-scraper.ts -> ./scrapers/reddit",
     "files": [
-      "static/chunks/2372.818e7e095d08ebf8.js"
+      "static/chunks/_app-pages-browser_src_lib_scrapers_reddit_ts.js"
     ]
   },
   "lib/metadata-scraper.ts -> ./scrapers/telegram": {
-    "id": 84627,
+    "id": "lib/metadata-scraper.ts -> ./scrapers/telegram",
     "files": [
-      "static/chunks/a6d7571c.69992e10383355fb.js",
-      "static/chunks/4627.c102a8bee565c31a.js"
+      "static/chunks/_app-pages-browser_src_lib_scrapers_telegram_ts.js"
     ]
   },
   "utils/confetti.ts -> canvas-confetti": {
-    "id": 71708,
+    "id": "utils/confetti.ts -> canvas-confetti",
     "files": [
-      "static/chunks/1708.8277489492265ef1.js"
+      "static/chunks/_app-pages-browser_node_modules_canvas-confetti_dist_confetti_module_mjs.js"
     ]
   }
 }

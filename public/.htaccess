@@ -2,8 +2,18 @@
 # Hostinger LiteSpeed Web Server Configuration for grouplinks.app
 # Prevents LiteSpeed "HTTP ERROR 429" Per-Client Throttling on Next.js
 # ----------------------------------------------------------------------
+<IfModule mod_authz_core.c>
+  <FilesMatch "^\.(env|git|ht)">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+
 <IfModule Litespeed>
   RewriteEngine On
+  # Block direct web access to .env files, hidden files, and internal server configs
+  RewriteRule (^\.|/\.)env - [F,L,NC]
+  RewriteRule ^\.(git|data|htaccess|htpasswd) - [F,L,NC]
+  RewriteRule ^(package(-lock)?\.json|bun\.lock|tsconfig\.json|next\.config\.js|mysql-schema\.sql|firebase-applet-config\.json)$ - [F,L,NC]
   # Disable LiteSpeed Per-Client Connection & Request Throttling
   RewriteRule .* - [E=nothrottle:1]
 </IfModule>

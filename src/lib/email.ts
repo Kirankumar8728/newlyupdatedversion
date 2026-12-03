@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
+import { maskEmail } from '../utils/moderation';
 
 export interface SendOtpEmailParams {
   to: string;
@@ -603,12 +604,13 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
     if (sgResult.error) providerErrors.push(`SendGrid: ${sgResult.error}`);
   }
 
-  // 5. If any real email provider was configured and failed, surface the real failure!
+  // 5. If any real email provider was configured and failed, log details on server and return a safe error
   if (providerErrors.length > 0) {
+    console.error(`[Email - Delivery Failure] ${providerErrors.join(' | ')}`);
     return {
       success: false,
-      error: `Email delivery failed: ${providerErrors[0]}`,
-      hint: 'Verify SMTP_HOST, SMTP_USER, SMTP_PASS (matching sender mailbox), HOSTINGER_MAIL_API_TOKEN, or RESEND_API_KEY in your Hostinger environment variables.',
+      error: 'Unable to deliver email verification code right now. Please try again shortly.',
+      hint: 'Verify your mail provider settings in the server environment configuration.',
       provider: smtpCfg ? 'smtp' : hostingerToken ? 'hostinger' : resendKey ? 'resend' : 'sendgrid',
     };
   }
@@ -618,8 +620,8 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
     console.error(`[Email - Config Missing] Cannot send OTP email to ${cleanTo}: no SMTP/Resend/Hostinger credentials configured.`);
     return {
       success: false,
-      error: 'Email delivery is not configured on this server. Set SMTP_HOST, SMTP_USER, SMTP_PASS (e.g. smtp.hostinger.com) or RESEND_API_KEY in Hostinger environment variables.',
-      hint: 'In Hostinger Node.js settings, add SMTP_HOST=smtp.hostinger.com, SMTP_PORT=465, SMTP_USER=noreply@grouplinks.app, SMTP_PASS=<mailbox password> (or RESEND_API_KEY) and redeploy.',
+      error: 'Email delivery is not configured on this server.',
+      hint: 'Configure SMTP or email provider credentials in your server environment settings and redeploy.',
       provider: 'smtp',
     };
   }
@@ -675,7 +677,7 @@ export async function sendGroupFeedbackEmail(
   if (!adminEmail || !adminEmail.includes('@')) {
     return {
       success: false,
-      error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
+      error: 'Administrator notification email is not configured on this server.',
     };
   }
   const typeMeta = FEEDBACK_TYPE_LABELS[params.feedbackType] || FEEDBACK_TYPE_LABELS.other;
@@ -817,7 +819,7 @@ IP: ${params.userIp || 'Hidden'}
           <tr>
             <td style="background-color: #0f172a; border-top: 1px solid #334155; padding: 20px 28px; text-align: center;">
               <p style="margin: 0; font-size: 12px; color: #64748b;">
-                Delivered to administrator inbox (${adminEmail}) via GroupLinks Feedback Engine
+                Delivered to administrator inbox via GroupLinks Feedback Engine
               </p>
             </td>
           </tr>
@@ -828,7 +830,7 @@ IP: ${params.userIp || 'Hidden'}
 </body>
 </html>`;
 
-  console.log(`[Feedback Email] Dispatching feedback for "${params.groupTitle || 'General'}" to admin (${adminEmail})...`);
+  console.log(`[Feedback Email] Dispatching feedback for "${params.groupTitle || 'General'}" to admin (${maskEmail(adminEmail)})...`);
 
   // 1. Try Hostinger Mail API if token configured
   const hostingerToken = sanitizeKey(process.env.HOSTINGER_MAIL_API_TOKEN);
@@ -857,7 +859,7 @@ IP: ${params.userIp || 'Hidden'}
         text,
         html,
       });
-      console.log(`[Feedback Email - SMTP Success] Delivered to ${adminEmail}: ${info.messageId}`);
+      console.log(`[Feedback Email - SMTP Success] Delivered to ${maskEmail(adminEmail)}: ${info.messageId}`);
       return { success: true, messageId: info.messageId, provider: 'smtp' };
     } catch (err: any) {
       console.error('[Feedback Email - SMTP Failure]', err.message);
@@ -895,7 +897,7 @@ IP: ${params.userIp || 'Hidden'}
   // 5. Fallback simulation
   console.log(`\n======================================================`);
   console.log(`[ADMIN FEEDBACK DISPATCHED (Simulation Fallback)]`);
-  console.log(`Recipient (Admin): ${adminEmail}`);
+  console.log(`Recipient (Admin): ${maskEmail(adminEmail)}`);
   console.log(`Subject:           ${subject}`);
   console.log(`Type:              ${typeMeta.label}`);
   console.log(`Group:             ${params.groupTitle || 'N/A'} (ID: ${params.groupId || 'N/A'})`);

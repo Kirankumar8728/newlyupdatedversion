@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: false, portal, error: 'Invalid action specified.' }, { status: 400, headers: NO_CACHE_HEADERS });
   } catch (error: any) {
-    return NextResponse.json({ success: false, portal, error: error?.message || 'Reset password failed.' }, { status: 500, headers: NO_CACHE_HEADERS });
+    console.error('[Admin Auth Reset-Password Error]', error);
+    return NextResponse.json({ success: false, portal, error: 'Reset password failed.' }, { status: 500, headers: NO_CACHE_HEADERS });
   }
 }

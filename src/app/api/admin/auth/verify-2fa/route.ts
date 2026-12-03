@@ -107,8 +107,9 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (error: any) {
+    console.error('[Admin Auth Verify-2FA Error]', error);
     return NextResponse.json(
-      { success: false, portal, error: error?.message || '2FA verification failed.' },
+      { success: false, portal, error: '2FA verification failed.' },
       { status: 500, headers: NO_CACHE_HEADERS }
     );
   }

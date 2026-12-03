@@ -7,27 +7,30 @@ import { maskEmail } from '../utils/moderation';
 
 export type AdminPortalScope = 'main' | 'adult';
 
+function parseBackupCodes(raw?: string): string[] {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(',')
+    .map(c => c.trim().replace(/-/g, '').toUpperCase())
+    .filter(Boolean);
+}
+
 // Base main-domain configuration strictly read from server environment variables
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 export const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
 export const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
-export const ADMIN_TOTP_SECRET = process.env.ADMIN_TOTP_SECRET || '';
-export const ADMIN_BACKUP_CODES = process.env.ADMIN_BACKUP_CODES
-  ? process.env.ADMIN_BACKUP_CODES.split(',')
-      .map(c => c.trim().replace(/-/g, '').toUpperCase())
-      .filter(Boolean)
-  : [];
+export const ADMIN_TOTP_SECRET = (process.env.ADMIN_TOTP_SECRET || '').trim();
+export const ADMIN_BACKUP_CODES = parseBackupCodes(process.env.ADMIN_BACKUP_CODES);
 
 // Optional dedicated adult-subdomain configuration (falls back to main admin vars when unset)
-export const ADULT_ADMIN_EMAIL = (process.env.ADULT_ADMIN_EMAIL || ADMIN_EMAIL).trim().toLowerCase();
-export const ADULT_ADMIN_USERNAME = (process.env.ADULT_ADMIN_USERNAME || ADMIN_USERNAME).trim().toLowerCase();
-export const ADULT_ADMIN_PASSWORD = (process.env.ADULT_ADMIN_PASSWORD || ADMIN_PASSWORD).trim();
-export const ADULT_ADMIN_TOTP_SECRET = process.env.ADULT_ADMIN_TOTP_SECRET || ADMIN_TOTP_SECRET;
-export const ADULT_ADMIN_BACKUP_CODES = process.env.ADULT_ADMIN_BACKUP_CODES
-  ? process.env.ADULT_ADMIN_BACKUP_CODES.split(',')
-      .map(c => c.trim().replace(/-/g, '').toUpperCase())
-      .filter(Boolean)
-  : ADMIN_BACKUP_CODES;
+export const ADULT_ADMIN_EMAIL = (process.env.ADULT_ADMIN_EMAIL || '').trim().toLowerCase() || ADMIN_EMAIL;
+export const ADULT_ADMIN_USERNAME = (process.env.ADULT_ADMIN_USERNAME || '').trim().toLowerCase() || ADMIN_USERNAME;
+export const ADULT_ADMIN_PASSWORD = (process.env.ADULT_ADMIN_PASSWORD || '').trim() || ADMIN_PASSWORD;
+export const ADULT_ADMIN_TOTP_SECRET = (process.env.ADULT_ADMIN_TOTP_SECRET || '').trim() || ADMIN_TOTP_SECRET;
+export const ADULT_ADMIN_BACKUP_CODES = (() => {
+  const adultCodes = parseBackupCodes(process.env.ADULT_ADMIN_BACKUP_CODES);
+  return adultCodes.length > 0 ? adultCodes : ADMIN_BACKUP_CODES;
+})();
 
 const ADMIN_SESSION_SECRET = (
   process.env.ADMIN_SESSION_SECRET ||
@@ -65,6 +68,22 @@ export function getAdminPortalScope(req?: NextRequest | null): AdminPortalScope 
   ) {
     return 'adult';
   }
+
+  const referer = req.headers.get('referer');
+  if (referer) {
+    try {
+      const refUrl = new URL(referer);
+      const refHost = refUrl.host.toLowerCase();
+      if (
+        refHost.startsWith('adult.') ||
+        refHost.includes('adult.grouplinks.app') ||
+        refUrl.searchParams.get('subdomain') === 'adult'
+      ) {
+        return 'adult';
+      }
+    } catch {}
+  }
+
   return 'main';
 }
 
@@ -73,25 +92,38 @@ export function getAdminCookieName(scope: AdminPortalScope = 'main'): string {
 }
 
 export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
+  const mainEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const mainUsername = (process.env.ADMIN_USERNAME || '').trim().toLowerCase() || 'admin';
+  const mainPassword = (process.env.ADMIN_PASSWORD || '').trim();
+  const mainTotp = (process.env.ADMIN_TOTP_SECRET || '').trim();
+  const mainBackup = parseBackupCodes(process.env.ADMIN_BACKUP_CODES);
+
   if (scope === 'adult') {
+    const adultEmail = (process.env.ADULT_ADMIN_EMAIL || '').trim().toLowerCase() || mainEmail;
+    const adultUsername = (process.env.ADULT_ADMIN_USERNAME || '').trim().toLowerCase() || mainUsername;
+    const adultPassword = (process.env.ADULT_ADMIN_PASSWORD || '').trim() || mainPassword;
+    const adultTotp = (process.env.ADULT_ADMIN_TOTP_SECRET || '').trim() || mainTotp;
+    const adultBackupParsed = parseBackupCodes(process.env.ADULT_ADMIN_BACKUP_CODES);
+    const adultBackup = adultBackupParsed.length > 0 ? adultBackupParsed : mainBackup;
+
     return {
       scope: 'adult' as const,
-      email: ADULT_ADMIN_EMAIL,
-      username: ADULT_ADMIN_USERNAME,
-      password: ADULT_ADMIN_PASSWORD,
-      totpSecret: ADULT_ADMIN_TOTP_SECRET,
-      backupCodes: ADULT_ADMIN_BACKUP_CODES,
+      email: adultEmail,
+      username: adultUsername,
+      password: adultPassword,
+      totpSecret: adultTotp,
+      backupCodes: adultBackup,
       cookieName: 'gl_adult_admin_session',
       label: 'GroupLinks 18+ Adult Admin (adult.grouplinks.app)',
     };
   }
   return {
     scope: 'main' as const,
-    email: ADMIN_EMAIL,
-    username: ADMIN_USERNAME,
-    password: ADMIN_PASSWORD,
-    totpSecret: ADMIN_TOTP_SECRET,
-    backupCodes: ADMIN_BACKUP_CODES,
+    email: mainEmail,
+    username: mainUsername,
+    password: mainPassword,
+    totpSecret: mainTotp,
+    backupCodes: mainBackup,
     cookieName: 'gl_admin_session',
     label: 'GroupLinks',
   };
@@ -464,8 +496,8 @@ export function verifyAdminPrimaryCredentialsServer(
       requires2FA: false,
       error:
         scope === 'adult'
-          ? 'Adult Admin credentials are not configured on this server. Set ADULT_ADMIN_PASSWORD or ADMIN_PASSWORD in environment variables.'
-          : 'Administrator credentials are not configured on this server. Set ADMIN_PASSWORD in environment variables.',
+          ? 'Adult portal administrator credentials are not configured on this server.'
+          : 'Administrator credentials are not configured on this server.',
     };
   }
 
@@ -565,14 +597,19 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
   error?: string;
   provider?: string;
   simulated?: boolean;
+  configMissing?: boolean;
 }> {
   try {
     const cfg = getPortalAdminConfig(scope);
     if (!cfg.email || !cfg.email.includes('@')) {
       return {
         success: false,
-        error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
-        message: '',
+        configMissing: true,
+        error:
+          scope === 'adult'
+            ? 'Adult portal administrator email is not configured on this server.'
+            : 'Administrator email is not configured on this server.',
+        message: 'Configure the administrator email in your server environment settings.',
       };
     }
 
@@ -600,10 +637,16 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
     });
 
     if (!emailResult.success) {
+      const configMissing = Boolean(
+        emailResult.error && emailResult.error.toLowerCase().includes('not configured')
+      );
       return {
         success: false,
-        error: emailResult.error || 'Failed to deliver OTP email. Check SMTP/Resend configuration.',
-        message: emailResult.hint || '',
+        configMissing,
+        error: configMissing
+          ? 'Server email delivery is not configured for sending verification codes.'
+          : 'Could not deliver the email verification code. Please check your server mail provider settings.',
+        message: '',
         provider: emailResult.provider,
       };
     }
@@ -645,7 +688,10 @@ export async function requestAdminPasswordResetServer(
   if (!cfg.email || !cfg.email.includes('@')) {
     return {
       success: false,
-      error: 'Administrator email (ADMIN_EMAIL) is not configured on this server.',
+      error:
+        scope === 'adult'
+          ? 'Adult portal administrator email is not configured on this server.'
+          : 'Administrator email is not configured on this server.',
       message: '',
     };
   }

@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Feedback API Error]', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to process feedback submission.' },
+      { error: 'Failed to process feedback submission.' },
       {
         status: 500,
         headers: {

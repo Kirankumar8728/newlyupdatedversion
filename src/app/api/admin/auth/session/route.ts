@@ -7,7 +7,6 @@ export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
   const auth = requireAdmin(req);
-  const portalCfg = getPortalAdminConfig(auth.portal);
   const headers = {
     'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
   };
@@ -26,8 +25,6 @@ export async function GET(req: NextRequest) {
     {
       authenticated: true,
       portal: auth.portal,
-      adminEmail: portalCfg.email ? maskEmail(portalCfg.email) : undefined,
-      adminUsername: portalCfg.username,
     },
     { headers }
   );

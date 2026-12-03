@@ -86,7 +86,7 @@ ${description}
   } catch (err: any) {
     console.error('[DMCA API Error]:', err);
     return NextResponse.json(
-      { success: false, error: err.message || 'Failed to submit DMCA request.' },
+      { success: false, error: 'Failed to submit DMCA request.' },
       { status: 500, headers: REALTIME_NO_CACHE_HEADERS }
     );
   }

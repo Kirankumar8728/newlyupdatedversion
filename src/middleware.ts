@@ -21,8 +21,25 @@ const ADULT_PATHS = [
   '/category/adult',
 ];
 
+const SENSITIVE_PATH_PATTERN = /(?:^|\/)\.(?:env|git|data|htaccess|htpasswd|ds_store)(?:$|\/|\.)|^\/(?:data|scripts|lib|\.data|\.git)(?:\/|$)|^\/(?:package(?:-lock)?\.json|bun\.lock|tsconfig\.json|next\.config\.js|mysql-schema\.sql|firebase-applet-config\.json|metadata\.json)$/i;
+
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  let decodedPath = pathname;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {}
+
+  if (SENSITIVE_PATH_PATTERN.test(pathname) || SENSITIVE_PATH_PATTERN.test(decodedPath) || decodedPath.includes('/.env')) {
+    return new NextResponse('Not Found', {
+      status: 404,
+      headers: {
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
   const method = req.method.toUpperCase();
 
   const hostHeader = (
@@ -31,11 +48,29 @@ export function middleware(req: NextRequest) {
     req.nextUrl.host
   ).toLowerCase().split(',')[0].trim();
 
-  // Detect adult subdomain via Host header or explicit query param for testing
-  const isAdultSubdomain = 
-    hostHeader.startsWith('adult.') || 
+  const refererHeader = req.headers.get('referer') || '';
+  const hasAdultReferer = (() => {
+    if (!refererHeader) return false;
+    try {
+      const refUrl = new URL(refererHeader);
+      const refHost = refUrl.host.toLowerCase();
+      return (
+        refHost.startsWith('adult.') ||
+        refHost.includes('adult.grouplinks.app') ||
+        refUrl.searchParams.get('subdomain') === 'adult'
+      );
+    } catch {
+      return false;
+    }
+  })();
+
+  // Detect adult subdomain via Host header, explicit header, referer, or explicit query param for testing
+  const isAdultSubdomain =
+    req.headers.get('x-adult-subdomain') === 'true' ||
+    hostHeader.startsWith('adult.') ||
     hostHeader.includes('adult.grouplinks.app') ||
-    req.nextUrl.searchParams.get('subdomain') === 'adult';
+    req.nextUrl.searchParams.get('subdomain') === 'adult' ||
+    hasAdultReferer;
 
   const requestHeaders = new Headers(req.headers);
   if (isAdultSubdomain) {

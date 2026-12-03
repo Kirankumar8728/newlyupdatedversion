@@ -5246,7 +5246,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   <div className="flex items-center gap-2 text-xs font-bold text-neutral-800 dark:text-neutral-200">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>Registered Admin Email:</span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400">Configured via server ADMIN_EMAIL</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400">Configured administrator email</span>
                   </div>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
                     When logging in on <strong>/kiran8728</strong>, after entering your password, a dynamic 6-digit OTP code is instantly sent to your inbox. You can resend every 60 seconds with rate-limit protection.
@@ -6015,7 +6015,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   Primary Administrator Access & Credentials
                 </h4>
                 <p className="text-xs text-indigo-800 dark:text-indigo-300">
-                  Password reset OTP verification is bound strictly to: <strong>the configured server ADMIN_EMAIL</strong>
+                  Password reset OTP verification is bound strictly to: <strong>the configured administrator email</strong>
                 </p>
               </div>
             </div>

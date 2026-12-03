@@ -231,15 +231,22 @@ export function getAdminSessionToken(): string | null {
   return null;
 }
 
+export function getPortalHeaders(): Record<string, string> {
+  return isAdultAdminPortal() ? { 'x-adult-subdomain': 'true' } : {};
+}
+
 export function getAdminAuthHeaders(): Record<string, string> {
   const token = getAdminSessionToken();
+  const portalHeaders = getPortalHeaders();
   if (token) {
     return {
+      ...portalHeaders,
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     };
   }
   return {
+    ...portalHeaders,
     'Content-Type': 'application/json',
   };
 }
@@ -319,7 +326,11 @@ export function setAdminLoginSession(tokenOrBool: string | boolean): void {
 export async function clearAdminSession(): Promise<void> {
   setAdminLoginSession(false);
   try {
-    await fetch('/api/admin/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/admin/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: getPortalHeaders(),
+    });
   } catch {}
 }
 
@@ -343,7 +354,11 @@ export async function verifyAdminPrimaryCredentials(
     const res = await fetch('/api/admin/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
       body: JSON.stringify({ usernameOrEmail, password: passwordAttempt }),
     });
 
@@ -383,7 +398,11 @@ export async function verifyAdmin2FACode(
     const res = await fetch('/api/admin/auth/verify-2fa', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
       body: JSON.stringify({ code: codeAttempt }),
     });
 
@@ -427,17 +446,22 @@ export async function requestAdminLoginOtp(
     const res = await fetch('/api/admin/auth/send-otp', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
       body: JSON.stringify({ email: emailOrUsername || '' }),
     });
 
     const parsed = await safeParseApiResponse<any>(res);
     const data = parsed.data;
     if (!parsed.ok || !data?.success) {
+      const detailedMsg = [data?.error || parsed.error, data?.hint].filter(Boolean).join(' ');
       return {
         success: false,
         email: '',
-        message: data?.error || parsed.error || 'Failed to dispatch email verification code.',
+        message: detailedMsg || 'Failed to dispatch email verification code.',
       };
     }
 
@@ -466,7 +490,11 @@ export async function requestPasswordReset(
     const res = await fetch('/api/admin/auth/reset-password', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
       body: JSON.stringify({ action: 'request', email: emailInput }),
     });
 
@@ -504,7 +532,11 @@ export async function confirmPasswordReset(
     const res = await fetch('/api/admin/auth/reset-password', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getPortalHeaders(),
+      },
       body: JSON.stringify({
         action: 'confirm',
         email: emailInput,

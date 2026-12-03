@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
           error: result.error || 'Failed to dispatch email verification code.',
           hint: result.message || undefined,
         },
-        { status: 502, headers: NO_CACHE_HEADERS }
+        { status: result.configMissing ? 400 : 422, headers: NO_CACHE_HEADERS }
       );
     }
 
@@ -66,8 +66,9 @@ export async function POST(req: NextRequest) {
       { headers: NO_CACHE_HEADERS }
     );
   } catch (error: any) {
+    console.error('[Admin Auth Send-OTP Error]', error);
     return NextResponse.json(
-      { success: false, portal, error: error?.message || 'Error dispatching OTP.' },
+      { success: false, portal, error: 'Error dispatching OTP.' },
       { status: 500, headers: NO_CACHE_HEADERS }
     );
   }

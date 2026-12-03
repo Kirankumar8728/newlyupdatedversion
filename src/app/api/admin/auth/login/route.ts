@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
             error: otpSendResult.error || 'Could not send 2FA verification email.',
             hint: otpSendResult.message || undefined,
           },
-          { status: 502, headers: NO_CACHE_HEADERS }
+          { status: otpSendResult.configMissing ? 400 : 422, headers: NO_CACHE_HEADERS }
         );
       }
       otpDispatched = true;
@@ -129,8 +129,9 @@ export async function POST(req: NextRequest) {
       { headers: NO_CACHE_HEADERS }
     );
   } catch (error: any) {
+    console.error('[Admin Auth Login Error]', error);
     return NextResponse.json(
-      { success: false, portal, error: error?.message || 'Authentication failed.' },
+      { success: false, portal, error: 'Authentication failed.' },
       { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
