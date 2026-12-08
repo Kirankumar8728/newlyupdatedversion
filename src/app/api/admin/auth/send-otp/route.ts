@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { sendAdminLoginOtpServer, getAdminPortalScope } from '@/src/lib/admin-auth';
+import {
+  sendAdminLoginOtpServer,
+  getAdminPortalScope,
+  relayAdultAdminAuthToMainDomain,
+} from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 import { checkLoginIpLockout } from '@/src/lib/login-lockout';
 
@@ -43,7 +47,22 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const body = await req.json().catch(() => ({}));
     const result = await sendAdminLoginOtpServer(portal);
+
+    if (!result.success && portal === 'adult' && result.configMissing) {
+      const relayed = await relayAdultAdminAuthToMainDomain('/api/admin/auth/send-otp', body, req);
+      if (relayed && relayed.data?.success) {
+        return NextResponse.json(
+          {
+            ...relayed.data,
+            portal: 'adult',
+          },
+          { headers: NO_CACHE_HEADERS }
+        );
+      }
+    }
+
     if (!result.success) {
       return NextResponse.json(
         {

@@ -897,8 +897,13 @@ export function MainAppView({
           </p>
         </div>
 
-        {/* Ad Placement Top */}
-        {!hideAds && <AdDisplay slot="header_top" />}
+        {/* Ad Placement Top (Header Ad of Homepage) */}
+        {!hideAds && (
+          <AdDisplay
+            slot="header_top"
+            isCurrentContextSafe={Boolean(hideAdultContent) && filters.category !== 'Adult / 18+'}
+          />
+        )}
 
         {/* Tab Navigation & Platform Filters */}
         {!isDirectPromotedPage && (
@@ -1169,7 +1174,7 @@ export function MainAppView({
                         <AdDisplay 
                           slot="feed_native" 
                           adIndex={adIndexNumber}
-                          isCurrentContextSafe={filters.category !== 'Adult / 18+'} 
+                          isCurrentContextSafe={Boolean(hideAdultContent) && filters.category !== 'Adult / 18+'} 
                         />
                       )}
                     </React.Fragment>
@@ -1234,8 +1239,13 @@ export function MainAppView({
 
 
 
-        {/* Ad Placement Bottom */}
-        {!hideAds && <AdDisplay slot="footer_banner" />}
+        {/* Ad Placement Bottom (Footer Ad of Homepage) */}
+        {!hideAds && (
+          <AdDisplay
+            slot="footer_banner"
+            isCurrentContextSafe={Boolean(hideAdultContent) && filters.category !== 'Adult / 18+'}
+          />
+        )}
       </main>
 
 

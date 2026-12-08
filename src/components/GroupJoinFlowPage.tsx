@@ -20,10 +20,12 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { Group } from '../types';
-import { PLATFORM_CONFIGS, formatMemberCount, getJoinButtonLabel, isAdultGroup, getPlatformJoinButtonClasses, optimizeImageUrl } from '../utils/helpers';
+import { PLATFORM_CONFIGS, formatMemberCount, getJoinButtonLabel, isAdultGroup, getPlatformJoinButtonClasses, optimizeImageUrl, getGroupUrlPath } from '../utils/helpers';
 import { PlatformIcon } from './PlatformIcon';
 import { AdDisplay } from './AdDisplay';
 import { fireConfetti } from '../utils/confetti';
+
+const SHARE_CLOSING_TEXT = 'Find the Best and Active Groups of Telegram and More on this Website.';
 
 interface GroupJoinFlowPageProps {
   group: Group;
@@ -45,7 +47,8 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
   onToggleBookmark,
 }) => {
   const [agreedToRules, setAgreedToRules] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
+  const [iconBroken, setIconBroken] = useState(false);
 
   // Scroll to top when step changes
   useEffect(() => {
@@ -55,10 +58,83 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
   const platformConfig = PLATFORM_CONFIGS[group.platform] || PLATFORM_CONFIGS.other;
   const isAdult = isAdultGroup(group);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(group.url);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+  const groupPath = getGroupUrlPath(group);
+  const getFullGroupPageUrl = () => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return `${window.location.origin}${groupPath}`;
+    }
+    const baseDomain = isAdult ? 'https://adult.grouplinks.app' : 'https://grouplinks.app';
+    return `${baseDomain}${groupPath}`;
+  };
+
+  const cleanDescription = (
+    group.description?.trim() ||
+    `Join the verified ${group.title} community on ${platformConfig.name}.`
+  );
+
+  const buildShareTextBody = () => {
+    return `${group.title}\n\n${cleanDescription}\n\n${SHARE_CLOSING_TEXT}`;
+  };
+
+  const buildFullSharePayloadText = () => {
+    const pageUrl = getFullGroupPageUrl();
+    return `${buildShareTextBody()}\n${pageUrl}`;
+  };
+
+  const handleCopyShareContent = async () => {
+    try {
+      await navigator.clipboard.writeText(buildFullSharePayloadText());
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 2500);
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handleShareGroupPage = async () => {
+    const pageUrl = getFullGroupPageUrl();
+    const shareBody = buildShareTextBody();
+    const fullTextWithUrl = `${shareBody}\n${pageUrl}`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      // Try attaching the group icon image file when supported by the browser's Web Share API
+      if (group.imageUrl && !iconBroken && typeof navigator.canShare === 'function') {
+        try {
+          const imgRes = await fetch(optimizeImageUrl(group.imageUrl), { mode: 'cors' });
+          if (imgRes.ok) {
+            const blob = await imgRes.blob();
+            if (blob.size > 0 && blob.type.startsWith('image/')) {
+              const ext = blob.type.split('/')[1]?.split('+')[0] || 'png';
+              const iconFile = new File([blob], `group-icon.${ext}`, { type: blob.type });
+              const shareDataWithFile: ShareData = {
+                title: group.title,
+                text: fullTextWithUrl,
+                files: [iconFile],
+              };
+              if (navigator.canShare(shareDataWithFile)) {
+                await navigator.share(shareDataWithFile);
+                return;
+              }
+            }
+          }
+        } catch {
+          // Proceed with standard link share if CORS/file share is unsupported
+        }
+      }
+
+      try {
+        await navigator.share({
+          title: group.title,
+          text: `${shareBody}\n`,
+          url: pageUrl,
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    await handleCopyShareContent();
   };
 
   const handleFinalJoin = () => {
@@ -160,7 +236,7 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
                 Second Page
               </div>
               <div className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white truncate">
-                Invite Link & QR Code
+                Join & Share Community
               </div>
             </div>
           </button>
@@ -293,42 +369,78 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
                 Rules Accepted • Verified Gateway Access
               </div>
               <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
-                Click the button below to join directly or copy the verified invite link.
+                Click the button below to join directly or share this community with friends.
               </p>
             </div>
           </div>
 
-          {/* Copyable Link & Info Box Section */}
+          {/* Share Group Card (Group Icon + Group Title + Group Description + Promotional Tagline + Group Page Link) */}
           <div className="space-y-4 p-5 sm:p-6 rounded-3xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/70 dark:border-neutral-700/70">
-            <div className="space-y-2">
-              <label className="text-xs font-extrabold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                Official Direct Invite Link
-              </label>
-              <div className="flex items-center gap-2 p-2 pl-3.5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 shadow-2xs">
-                <input
-                  type="text"
-                  readOnly
-                  value={group.url}
-                  className="bg-transparent text-xs sm:text-sm text-neutral-800 dark:text-neutral-200 font-mono flex-1 outline-none truncate"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 transition-colors shadow-2xs shrink-0 cursor-pointer"
-                >
-                  {copiedLink ? (
-                    <>
-                      <Check className="w-4 h-4 text-emerald-500" />
-                      <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4" />
-                      <span>Copy Link</span>
-                    </>
-                  )}
-                </button>
+            <div className="flex items-start gap-4">
+              {/* Group Icon */}
+              <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-neutral-200 dark:bg-neutral-800 border border-neutral-300/80 dark:border-neutral-700 shrink-0 flex items-center justify-center shadow-sm">
+                {group.imageUrl && !iconBroken ? (
+                  <img
+                    src={optimizeImageUrl(group.imageUrl)}
+                    alt={group.title}
+                    className="w-full h-full object-cover"
+                    onError={() => setIconBroken(true)}
+                  />
+                ) : (
+                  <PlatformIcon platform={group.platform} className="w-8 h-8 text-indigo-500" />
+                )}
               </div>
+
+              {/* Group Title & Description Preview */}
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300">
+                    {platformConfig.name}
+                  </span>
+                  <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                    Share Community Page
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-neutral-900 dark:text-white leading-snug break-words">
+                  {group.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed line-clamp-3">
+                  {cleanDescription}
+                </p>
+                <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 pt-1">
+                  {SHARE_CLOSING_TEXT}
+                </p>
+              </div>
+            </div>
+
+            {/* Share Action Buttons */}
+            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleShareGroupPage}
+                className="flex-1 py-3 px-5 rounded-2xl text-xs sm:text-sm font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>Share Group</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyShareContent}
+                className="py-3 px-4 rounded-2xl text-xs sm:text-sm font-bold bg-white dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {sharedCopied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-500" />
+                    <span className="text-emerald-600 dark:text-emerald-400">Copied Share Text & Link!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Copy Share Post</span>
+                  </>
+                )}
+              </button>
             </div>
 
             {/* Safety assurance */}

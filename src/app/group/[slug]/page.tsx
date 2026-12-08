@@ -38,28 +38,64 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const canonicalPath = getGroupUrlPath(group);
   const seo = SEOManager.resolveDetail(group);
   const groupIsAdult = isAdultGroup(group);
+  const validGroupIcon =
+    group.imageUrl && (group.imageUrl.startsWith('http://') || group.imageUrl.startsWith('https://'))
+      ? group.imageUrl
+      : undefined;
+
+  const baseGroupDesc = (
+    group.description?.trim() ||
+    `Join the verified ${group.title} community on ${group.platform.toUpperCase()}.`
+  );
+  const shareClosingLine = 'Find the Best and Active Groups of Telegram and More on this Website.';
+  const socialShareDescription = baseGroupDesc.includes(shareClosingLine)
+    ? baseGroupDesc
+    : `${baseGroupDesc} ${shareClosingLine}`;
 
   const meta = buildPageMetadata({
     title: seo.title,
     description: seo.description,
-    imageUrl: group.imageUrl,
+    imageUrl: validGroupIcon,
     pathname: canonicalPath,
     rawTitle: true,
     keywords: group.rankKeywords || [group.title, `${group.platform} group`, group.category],
   });
 
+  const socialMeta: Metadata = {
+    ...meta,
+    openGraph: meta.openGraph
+      ? {
+          ...meta.openGraph,
+          title: group.title,
+          description: socialShareDescription,
+          images: validGroupIcon
+            ? [{ url: validGroupIcon, alt: group.title }]
+            : meta.openGraph.images,
+        }
+      : undefined,
+    twitter: meta.twitter
+      ? {
+          ...meta.twitter,
+          card: 'summary',
+          title: group.title,
+          description: socialShareDescription,
+          images: validGroupIcon ? [validGroupIcon] : meta.twitter.images,
+        }
+      : undefined,
+  };
+
   if (groupIsAdult) {
     const adultCanonical = `https://adult.grouplinks.app${canonicalPath}`;
     return {
-      ...meta,
-      alternates: { ...meta.alternates, canonical: adultCanonical },
-      openGraph: meta.openGraph
-        ? { ...meta.openGraph, url: adultCanonical, siteName: 'Adult Group Links (18+)' }
+      ...socialMeta,
+      alternates: { ...socialMeta.alternates, canonical: adultCanonical },
+      openGraph: socialMeta.openGraph
+        ? { ...socialMeta.openGraph, url: adultCanonical, siteName: 'Adult Group Links (18+)' }
         : undefined,
     };
   }
 
-  return meta;
+  return socialMeta;
 }
 
 export default async function GroupPage({ params }: PageProps) {

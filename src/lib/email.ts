@@ -203,18 +203,61 @@ async function sendViaResend(params: {
  * Get or initialize the Nodemailer transporter using environment variables.
  * Automatically defaults to Hostinger SMTP (smtp.hostinger.com:465) when Hostinger email is detected.
  */
+function extractEmailFromHeader(headerVal: string): string {
+  if (!headerVal) return '';
+  const bracketMatch = headerVal.match(/<([^>]+)>/);
+  const candidate = (bracketMatch ? bracketMatch[1] : headerVal).trim();
+  return candidate.includes('@') ? candidate : '';
+}
+
 function getSmtpConfig() {
-  const user = sanitizeKey(getServerEnv('SMTP_USER') || getServerEnv('SMTP_USERNAME') || getServerEnv('EMAIL_SERVER_USER'));
-  const pass = sanitizeKey(getServerEnv('SMTP_PASS') || getServerEnv('SMTP_PASSWORD') || getServerEnv('EMAIL_SERVER_PASSWORD'));
-  
-  let host = sanitizeKey(getServerEnv('SMTP_HOST') || getServerEnv('EMAIL_SERVER_HOST'));
-  if (!host && user && (user.includes('grouplinks.app') || user.includes('grouplink.app') || user.includes('hostinger'))) {
-    host = 'smtp.hostinger.com';
-  } else if (!host && pass) {
+  let user = sanitizeKey(
+    getServerEnv('SMTP_USER') ||
+    getServerEnv('SMTP_USERNAME') ||
+    getServerEnv('EMAIL_SERVER_USER') ||
+    getServerEnv('MAIL_USER') ||
+    getServerEnv('MAIL_USERNAME') ||
+    getServerEnv('HOSTINGER_EMAIL') ||
+    getServerEnv('HOSTINGER_USER') ||
+    getServerEnv('SMTP_EMAIL') ||
+    getServerEnv('EMAIL_USER')
+  );
+
+  const pass = sanitizeKey(
+    getServerEnv('SMTP_PASS') ||
+    getServerEnv('SMTP_PASSWORD') ||
+    getServerEnv('EMAIL_SERVER_PASSWORD') ||
+    getServerEnv('MAIL_PASS') ||
+    getServerEnv('MAIL_PASSWORD') ||
+    getServerEnv('HOSTINGER_PASS') ||
+    getServerEnv('HOSTINGER_PASSWORD') ||
+    getServerEnv('EMAIL_PASS') ||
+    getServerEnv('EMAIL_PASSWORD')
+  );
+
+  if (!user && pass) {
+    const fromCandidate = extractEmailFromHeader(
+      sanitizeKey(getServerEnv('SMTP_FROM') || getServerEnv('HOSTINGER_FROM') || getServerEnv('EMAIL_FROM'))
+    );
+    const adminEmail = sanitizeKey(getServerEnv('ADMIN_EMAIL'));
+    if (fromCandidate) {
+      user = fromCandidate;
+    } else if (adminEmail && (adminEmail.endsWith('@grouplinks.app') || adminEmail.endsWith('@grouplink.app'))) {
+      user = adminEmail;
+    }
+  }
+
+  let host = sanitizeKey(
+    getServerEnv('SMTP_HOST') ||
+    getServerEnv('EMAIL_SERVER_HOST') ||
+    getServerEnv('MAIL_HOST') ||
+    getServerEnv('HOSTINGER_SMTP_HOST')
+  );
+  if (!host && (user || pass)) {
     host = 'smtp.hostinger.com';
   }
 
-  const rawPort = getServerEnv('SMTP_PORT') || getServerEnv('EMAIL_SERVER_PORT');
+  const rawPort = getServerEnv('SMTP_PORT') || getServerEnv('EMAIL_SERVER_PORT') || getServerEnv('MAIL_PORT');
   const port = parseInt(rawPort || (host === 'smtp.hostinger.com' ? '465' : '587'), 10);
   const envSecure = getServerEnv('SMTP_SECURE');
   const secure = envSecure !== '' ? envSecure === 'true' : (port === 465);

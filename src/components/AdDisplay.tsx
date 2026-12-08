@@ -18,6 +18,29 @@ interface AdDisplayProps {
   adIndex?: number;
 }
 
+function normalizeAdCodeProtocol(rawCode: string): string {
+  return rawCode
+    .replace(/(\bsrc\s*=\s*["'])\/\//gi, '$1https://')
+    .replace(/(\bhref\s*=\s*["'])\/\//gi, '$1https://');
+}
+
+function shouldRenderAdInIsolatedIframe(code: string): boolean {
+  return /\batOptions\b|\/invoke\.js\b|document\.write\s*\(|\badsterra_iframe\b|\bad_iframe_mode\b/i.test(code);
+}
+
+function extractInitialAdHeight(code: string): number {
+  const heightMatch =
+    code.match(/['"]?height['"]?\s*:\s*(\d{2,4})/i) ||
+    code.match(/\bheight\s*=\s*["']?(\d{2,4})["']?/i);
+  if (heightMatch && heightMatch[1]) {
+    const parsed = parseInt(heightMatch[1], 10);
+    if (parsed >= 40 && parsed <= 1000) {
+      return parsed;
+    }
+  }
+  return 95;
+}
+
 export const AdDisplay: React.FC<AdDisplayProps> = ({
   slot,
   isCurrentContextSafe = true,
@@ -29,6 +52,7 @@ export const AdDisplay: React.FC<AdDisplayProps> = ({
   const trackedAdIdRef = useRef<string | null>(null);
   const [version, setVersion] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const [iframeHeight, setIframeHeight] = useState<number>(95);
 
   useEffect(() => {
     setMounted(true);
@@ -46,6 +70,33 @@ export const AdDisplay: React.FC<AdDisplayProps> = ({
   const activeAds = adOverride ? [adOverride] : (mounted && globalEnabled && userVisible ? getActiveAdsForSlot(slot, isCurrentContextSafe) : []);
   const selectedIndex = activeAds.length > 0 ? Math.abs(adIndex) % activeAds.length : 0;
   const ad = activeAds[selectedIndex];
+  const frameInstanceId = ad ? `${ad.id}-${slot}-${adIndex}` : `${slot}-${adIndex}`;
+  const useIsolatedFrame = Boolean(ad && ad.format === 'custom_code' && ad.code && shouldRenderAdInIsolatedIframe(ad.code));
+
+  useEffect(() => {
+    if (ad && ad.format === 'custom_code' && ad.code) {
+      setIframeHeight(extractInitialAdHeight(ad.code));
+    }
+  }, [ad?.id, ad?.code, ad?.format]);
+
+  useEffect(() => {
+    if (!useIsolatedFrame) return;
+    const handleMessage = (event: MessageEvent) => {
+      const data = event?.data;
+      if (
+        data &&
+        typeof data === 'object' &&
+        data.type === 'grouplinks_ad_iframe_resize' &&
+        data.frameId === frameInstanceId &&
+        typeof data.height === 'number'
+      ) {
+        const clamped = Math.max(50, Math.min(1000, Math.ceil(data.height)));
+        setIframeHeight(clamped);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [useIsolatedFrame, frameInstanceId]);
 
   useEffect(() => {
     if (mounted && globalEnabled && userVisible && ad && ad.isActive) {
@@ -56,20 +107,51 @@ export const AdDisplay: React.FC<AdDisplayProps> = ({
     }
   }, [ad?.id, ad?.isActive, mounted, globalEnabled, userVisible]);
 
-  // Execute custom script tags inside custom HTML safely if provided
+  // Execute custom script tags inside custom HTML safely if provided (DOM mode for AdSense, Native Banners, Social Bar, etc.)
   useEffect(() => {
-    if (mounted && globalEnabled && userVisible && ad && ad.isActive && ad.format === 'custom_code' && ad.code && customCodeRef.current) {
-      customCodeRef.current.innerHTML = ad.code;
-      // Evaluate any inline scripts
+    if (
+      mounted &&
+      globalEnabled &&
+      userVisible &&
+      ad &&
+      ad.isActive &&
+      ad.format === 'custom_code' &&
+      ad.code &&
+      !useIsolatedFrame &&
+      customCodeRef.current
+    ) {
+      const normalizedHtml = normalizeAdCodeProtocol(ad.code);
+      customCodeRef.current.innerHTML = normalizedHtml;
+      // Evaluate any inline or external scripts
       const scripts = customCodeRef.current.querySelectorAll('script');
       scripts.forEach(oldScript => {
         const newScript = document.createElement('script');
-        Array.from(oldScript.attributes).forEach((attr: Attr) => newScript.setAttribute(attr.name, attr.value));
-        newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+        Array.from(oldScript.attributes).forEach((attr: Attr) => {
+          const val =
+            attr.name.toLowerCase() === 'src' && attr.value.trim().startsWith('//')
+              ? `https:${attr.value.trim()}`
+              : attr.value;
+          newScript.setAttribute(attr.name, val);
+        });
+        if (oldScript.innerHTML) {
+          newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+        }
+        newScript.onerror = () => {};
         oldScript.parentNode?.replaceChild(newScript, oldScript);
       });
+
+      // If user pasted an AdSense <ins class="adsbygoogle"> block without the trailing push script, trigger push safely
+      if (
+        customCodeRef.current.querySelector('ins.adsbygoogle') &&
+        !/adsbygoogle\s*\.\s*push/i.test(normalizedHtml)
+      ) {
+        try {
+          const w = window as unknown as { adsbygoogle?: unknown[] };
+          (w.adsbygoogle = w.adsbygoogle || []).push({});
+        } catch {}
+      }
     }
-  }, [ad?.id, ad?.code, ad?.format, ad?.isActive, version, mounted, globalEnabled, userVisible]);
+  }, [ad?.id, ad?.code, ad?.format, ad?.isActive, useIsolatedFrame, version, mounted, globalEnabled, userVisible]);
 
   if (!mounted && !adOverride) {
     return null;
@@ -85,8 +167,13 @@ export const AdDisplay: React.FC<AdDisplayProps> = ({
     trackAdClick(ad.id);
   };
 
-  // Custom HTML / Script format
+  // Custom HTML / Script format (Supports AdSense, Adsterra atOptions & Native Banners, Monetag, ExoClick, PropellerAds, etc.)
   if (ad.format === 'custom_code' && ad.code) {
+    const normalizedSnippet = normalizeAdCodeProtocol(ad.code);
+    const iframeSrcDoc = useIsolatedFrame
+      ? `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>html,body{margin:0;padding:0;background:transparent;display:flex;justify-content:center;align-items:center;overflow:hidden;}</style></head><body><div id="ad-root" style="display:flex;justify-content:center;align-items:center;max-width:100%;">${normalizedSnippet}</div><script>(function(){var fid=${JSON.stringify(frameInstanceId)};function report(){var el=document.getElementById('ad-root')||document.body;var h=Math.max(el.scrollHeight||0,el.offsetHeight||0,document.body.scrollHeight||0);if(h>20){parent.postMessage({type:'grouplinks_ad_iframe_resize',frameId:fid,height:h},'*');}}window.addEventListener('load',function(){report();setTimeout(report,400);setTimeout(report,1200);setTimeout(report,2500);});if(typeof ResizeObserver!=='undefined'){new ResizeObserver(report).observe(document.body);}setTimeout(report,150);})();</script></body></html>`
+      : '';
+
     return (
       <div className={`relative overflow-hidden rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm ${className}`}>
         <div className="flex items-center justify-between px-3 py-1.5 bg-neutral-100/70 dark:bg-neutral-800/70 border-b border-neutral-200/60 dark:border-neutral-700/60 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">
@@ -96,13 +183,26 @@ export const AdDisplay: React.FC<AdDisplayProps> = ({
           </span>
           <span className="font-medium text-neutral-400">
             {ad.sponsorName || 'Network Sponsor'}
-            {/* Added for Admin ID visibility */}
             {typeof window !== 'undefined' && localStorage.getItem('nexus_admin_session') && (
               <span className="ml-2 px-1 rounded bg-indigo-500 text-white text-[9px]">#{ad.id}</span>
             )}
           </span>
         </div>
-        <div ref={customCodeRef} className="p-3 overflow-x-auto min-h-[60px]" />
+        {useIsolatedFrame ? (
+          <div className="p-2 flex justify-center items-center overflow-x-auto">
+            <iframe
+              key={frameInstanceId}
+              title={ad.title || 'Sponsored Ad'}
+              srcDoc={iframeSrcDoc}
+              style={{ height: `${iframeHeight}px` }}
+              className="w-full border-0 overflow-hidden bg-transparent"
+              scrolling="no"
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation"
+            />
+          </div>
+        ) : (
+          <div ref={customCodeRef} className="p-3 overflow-x-auto min-h-[60px] flex flex-col items-center justify-center" />
+        )}
       </div>
     );
   }

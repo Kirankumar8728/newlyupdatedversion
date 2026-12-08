@@ -106,7 +106,8 @@ import {
   isGlobalAdsEnabled,
   setGlobalAdsEnabled,
   isUserAdsVisible,
-  setUserAdsVisible
+  setUserAdsVisible,
+  getAdSlotLocationLabel
 } from '../utils/adManager';
 import { MassDeleteConfirmationModal } from './MassDeleteConfirmationModal';
 import { 
@@ -407,7 +408,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [editingAd, setEditingAd] = useState<AdPlacement | null>(null);
   const [isCreatingAd, setIsCreatingAd] = useState(false);
   const [adsNotice, setAdsNotice] = useState<string | null>(null);
-  const [adDomainFilter, setAdDomainFilter] = useState<'all' | 'safe' | 'adult'>('all');
+  const [adDomainFilter, setAdDomainFilter] = useState<'all' | 'safe' | 'adult'>(() => (isAdultPortal ? 'adult' : 'safe'));
 
   // Mass deletion confirmation modal state
   const [isMassDeleteConfirmModalOpen, setIsMassDeleteConfirmModalOpen] = useState(false);
@@ -4993,7 +4994,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   onClick={() => {
                     setEditingAd({
                       id: `ad-${Date.now()}`,
-                      title: 'Adult Domain Ad Campaign',
+                      title: 'Header Ad of Homepage (Adult 18+)',
                       slot: 'header_top',
                       target: 'adult_only',
                       format: 'custom_code',
@@ -5019,7 +5020,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   onClick={() => {
                     setEditingAd({
                       id: `ad-${Date.now()}`,
-                      title: 'New Ad Campaign',
+                      title: 'Header Ad of Homepage',
                       slot: 'header_top',
                       target: 'safe_only',
                       format: 'banner_image',
@@ -5063,12 +5064,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   <div>
                     {/* Header tags */}
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                        (ad.slot === 'join_button_ad' || ad.slot === 'above_join_button')
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        (ad.slot === 'join_button_ad' || ad.slot === 'above_join_button' || ad.slot === 'rules_banner')
                           ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
-                          : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                          : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800'
                       }`}>
-                        {ad.slot === 'join_button_ad' ? '🔘 Join button ad' : ad.slot === 'above_join_button' ? '🔝 Above Join Flow' : `Slot: ${ad.slot}`}
+                        📍 {getAdSlotLocationLabel(ad.slot)}
                       </span>
                       
                       <div className="flex items-center gap-1">
@@ -7980,20 +7981,28 @@ const EditAdDialog: React.FC<EditAdDialogProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1">Placement Slot</label>
+              <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1">Placement Location</label>
               <select
                 value={slot}
-                onChange={(e) => setSlot(e.target.value as AdSlot)}
+                onChange={(e) => {
+                  const nextSlot = e.target.value as AdSlot;
+                  const prevLabel = getAdSlotLocationLabel(slot);
+                  const nextLabel = getAdSlotLocationLabel(nextSlot);
+                  setSlot(nextSlot);
+                  if (!title.trim() || title === prevLabel || title === `${prevLabel} (Adult 18+)`) {
+                    setTitle(target === 'adult_only' ? `${nextLabel} (Adult 18+)` : nextLabel);
+                  }
+                }}
                 className="w-full px-3 py-2 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl"
               >
-                <option value="above_join_button">🔝 Above Join Flow (Top of rules/join page)</option>
-                <option value="join_button_ad">🔘 Join button ad (Below Join Button)</option>
-                <option value="header_top">Header Top Banner</option>
-                <option value="feed_native">In-Feed Native Card</option>
-                <option value="detail_banner">Group Detail Page Banner</option>
-                <option value="rules_banner">Rules & Join Flow Banner</option>
-                <option value="footer_banner">Footer Banner</option>
-                <option value="sidebar">Sidebar Sticky Box</option>
+                <option value="header_top">Header Ad of Homepage</option>
+                <option value="feed_native">In Groups Ad (Between Group Cards)</option>
+                <option value="detail_banner">Group Detail Page Ad</option>
+                <option value="above_join_button">Join Page Top Ad</option>
+                <option value="rules_banner">Join Page Middle Rules Ad</option>
+                <option value="join_button_ad">Join Page Below Ad</option>
+                <option value="footer_banner">Footer Ad of Homepage</option>
+                <option value="sidebar">Sidebar Sticky Ad</option>
               </select>
             </div>
 
@@ -8058,18 +8067,26 @@ const EditAdDialog: React.FC<EditAdDialogProps> = ({
           </div>
 
           {format === 'custom_code' ? (
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                Custom HTML / Script Ad Code Box
-              </label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300">
+                  Custom HTML / Script Ad Code Box
+                </label>
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                  Supports AdSense, Adsterra, Monetag, ExoClick & All Ad Networks
+                </span>
+              </div>
               <textarea
-                rows={5}
+                rows={6}
                 required
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="<script async src='https://adnetwork.com/...'> or custom <div>..."
+                placeholder={`Paste your ad publisher code directly here:\n• Adsterra Banner (atOptions + invoke.js)\n• Adsterra Native Banner (<script async="async" data-cfasync="false" src="..."> + <div id="container-...">)\n• Google AdSense (<ins class="adsbygoogle" ...>)\n• Monetag / PropellerAds / ExoClick / TrafficStars / A-ADS`}
                 className="w-full p-3 font-mono text-xs bg-neutral-900 text-emerald-400 border border-neutral-700 rounded-xl focus:outline-none"
               />
+              <div className="p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                <strong>Multi-Publisher Ready:</strong> You can paste <strong>Adsterra</strong> (728×90, 300×250, 468×60, 320×50 <code className="text-indigo-500">atOptions</code> banners or Native Banners), <strong>Google AdSense</strong>, <strong>Monetag</strong>, <strong>PropellerAds</strong>, <strong>ExoClick</strong>, or any custom HTML/JS tag. Multiple Adsterra banners on the same page are automatically isolated so they never conflict. For global <strong>Adsterra Social Bar / Popunder</strong> scripts, you can also paste them in the <strong>Scripts &amp; SEO</strong> tab.
+              </div>
             </div>
           ) : (
             <>

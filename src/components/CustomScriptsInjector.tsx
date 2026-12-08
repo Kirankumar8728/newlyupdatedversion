@@ -126,11 +126,16 @@ export function CustomScriptsInjector() {
                 // Create active executable script tag
                 const scriptEl = document.createElement('script');
                 Array.from(el.attributes).forEach(attr => {
-                  scriptEl.setAttribute(attr.name, attr.value);
+                  const val =
+                    attr.name.toLowerCase() === 'src' && attr.value.trim().startsWith('//')
+                      ? `https:${attr.value.trim()}`
+                      : attr.value;
+                  scriptEl.setAttribute(attr.name, val);
                 });
                 if (el.textContent) {
                   scriptEl.textContent = el.textContent;
                 }
+                scriptEl.onerror = () => {};
                 markInjected(scriptEl, section);
                 targetEl.appendChild(scriptEl);
               } else if (tagName === 'style') {
@@ -151,9 +156,14 @@ export function CustomScriptsInjector() {
                 nestedScripts.forEach(nestedOld => {
                   const nestedNew = document.createElement('script');
                   Array.from(nestedOld.attributes).forEach(attr => {
-                    nestedNew.setAttribute(attr.name, attr.value);
+                    const val =
+                      attr.name.toLowerCase() === 'src' && attr.value.trim().startsWith('//')
+                        ? `https:${attr.value.trim()}`
+                        : attr.value;
+                    nestedNew.setAttribute(attr.name, val);
                   });
                   nestedNew.textContent = nestedOld.textContent;
+                  nestedNew.onerror = () => {};
                   markInjected(nestedNew, section);
                   nestedOld.parentNode?.replaceChild(nestedNew, nestedOld);
                 });

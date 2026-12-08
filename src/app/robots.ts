@@ -1,19 +1,42 @@
 import { MetadataRoute } from 'next';
 import { getSiteUrl } from '@/src/lib/rank';
+import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
 
-export default function robots(): MetadataRoute.Robots {
-  const baseUrl = getSiteUrl();
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const isAdultSub = await isAdultSubdomainRequest();
+  const baseUrl = isAdultSub
+    ? 'https://adult.grouplinks.app'
+    : getSiteUrl().replace(/\/+$/, '');
+
+  const disallowedPaths = [
+    '/admin',
+    '/kiran8728',
+    '/api/',
+    '/internal',
+    '/login',
+    '/account',
+    '/dashboard',
+    '/direct-pay',
+    '/join',
+    '/rules',
+  ];
 
   return {
     rules: [
       {
+        userAgent: ['Mediapartners-Google', 'AdsBot-Google', 'AdsBot-Google-Mobile'],
+        allow: ['/', '/ads.txt'],
+        disallow: ['/admin', '/kiran8728', '/api/', '/internal'],
+      },
+      {
         userAgent: '*',
-        allow: ['/', '/api/sitemap.xml'],
-        disallow: ['/admin', '/api/', '/internal', '/login', '/account'],
+        allow: ['/', '/ads.txt', '/api/sitemap.xml'],
+        disallow: disallowedPaths,
       },
       {
         userAgent: [
           'Googlebot',
+          'Googlebot-Image',
           'Bingbot',
           'Applebot',
           'GPTBot',
@@ -26,18 +49,25 @@ export default function robots(): MetadataRoute.Robots {
           'cohere-ai',
           'Bytespider',
         ],
-        allow: ['/', '/api/sitemap.xml'],
-        disallow: ['/admin', '/api/', '/internal', '/login', '/account'],
+        allow: ['/', '/ads.txt', '/api/sitemap.xml'],
+        disallow: disallowedPaths,
       },
     ],
-    sitemap: [
-      `${baseUrl}/sitemap.xml`,
-      `${baseUrl}/api/sitemap.xml`,
-      `${baseUrl}/sitemaps/core/sitemap.xml`,
-      `${baseUrl}/sitemaps/categories/sitemap.xml`,
-      `${baseUrl}/sitemaps/groups/sitemap.xml`,
-      `${baseUrl}/sitemap-index.xml`,
-    ],
+    sitemap: isAdultSub
+      ? [
+          `${baseUrl}/sitemap.xml`,
+          `${baseUrl}/api/sitemap.xml`,
+        ]
+      : [
+          `${baseUrl}/sitemap.xml`,
+          `${baseUrl}/api/sitemap.xml`,
+          `${baseUrl}/sitemap-index.xml`,
+          `${baseUrl}/sitemaps/core/sitemap.xml`,
+          `${baseUrl}/sitemaps/categories/sitemap.xml`,
+          `${baseUrl}/sitemaps/groups/sitemap/0.xml`,
+        ],
+    host: baseUrl,
   };
 }
+
 

@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   requestAdminPasswordResetServer,
   confirmAdminPasswordResetServer,
+  createAdminSessionToken,
   getAdminCookieOptions,
   getAdminPortalScope,
   getAdminCookieName,
+  relayAdultAdminAuthToMainDomain,
 } from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 
@@ -40,6 +42,12 @@ export async function POST(req: NextRequest) {
       }
 
       const result = await requestAdminPasswordResetServer(email, portal);
+      if (!result.success && portal === 'adult') {
+        const relayed = await relayAdultAdminAuthToMainDomain('/api/admin/auth/reset-password', { action: 'request', email }, req);
+        if (relayed && relayed.data?.success) {
+          return NextResponse.json({ ...relayed.data, portal: 'adult' }, { headers: NO_CACHE_HEADERS });
+        }
+      }
       if (!result.success) {
         return NextResponse.json({ success: false, portal, error: result.error }, { status: 400, headers: NO_CACHE_HEADERS });
       }
@@ -56,7 +64,21 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const result = confirmAdminPasswordResetServer(email, otp, newPassword, portal);
+      let result = confirmAdminPasswordResetServer(email, otp, newPassword, portal);
+      if ((!result.success || !result.token) && portal === 'adult') {
+        const relayed = await relayAdultAdminAuthToMainDomain(
+          '/api/admin/auth/reset-password',
+          { action: 'confirm', email, otp, newPassword },
+          req
+        );
+        if (relayed && relayed.data?.success) {
+          result = {
+            success: true,
+            token: createAdminSessionToken('adult'),
+          };
+        }
+      }
+
       if (!result.success || !result.token) {
         return NextResponse.json({ success: false, portal, error: result.error || 'Password reset failed.' }, { status: 400, headers: NO_CACHE_HEADERS });
       }

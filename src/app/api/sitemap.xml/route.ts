@@ -78,18 +78,41 @@ export async function GET() {
     });
 
     if (!isAdultSubdomain) {
-      appendUrl({
-        loc: `${baseUrl}/categories`,
-        lastmod: nowIso,
-        changefreq: 'daily',
-        priority: '0.9',
-      });
-      appendUrl({
-        loc: `${baseUrl}/tags`,
-        lastmod: nowIso,
-        changefreq: 'daily',
-        priority: '0.85',
-      });
+      const hubPaths = [
+        { path: '/whatsapp-groups', priority: '0.95' },
+        { path: '/telegram-channels', priority: '0.95' },
+        { path: '/telegram-groups', priority: '0.95' },
+        { path: '/discord-servers', priority: '0.95' },
+        { path: '/instagram-groups', priority: '0.90' },
+        { path: '/facebook-groups', priority: '0.90' },
+        { path: '/signal-groups', priority: '0.85' },
+        { path: '/reddit-communities', priority: '0.85' },
+        { path: '/snapchat-groups', priority: '0.85' },
+        { path: '/active24hours', priority: '0.90' },
+        { path: '/active7days', priority: '0.90' },
+        { path: '/categories', priority: '0.90' },
+        { path: '/countries', priority: '0.85' },
+        { path: '/languages', priority: '0.85' },
+        { path: '/tags', priority: '0.85' },
+        { path: '/blog', priority: '0.90' },
+        { path: '/about', priority: '0.65' },
+        { path: '/editorial-standards', priority: '0.65' },
+        { path: '/verification', priority: '0.65' },
+        { path: '/safety', priority: '0.65' },
+        { path: '/guidelines', priority: '0.60' },
+        { path: '/contact', priority: '0.60' },
+        { path: '/dmca', priority: '0.50' },
+        { path: '/privacy', priority: '0.50' },
+        { path: '/terms', priority: '0.50' },
+      ];
+      for (const hub of hubPaths) {
+        appendUrl({
+          loc: `${baseUrl}${hub.path}`,
+          lastmod: nowIso,
+          changefreq: 'daily',
+          priority: hub.priority,
+        });
+      }
     }
 
     // 2. Active Categories from Database & Taxonomy

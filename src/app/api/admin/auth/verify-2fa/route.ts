@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   verifyAdmin2FAServer,
+  createAdminSessionToken,
   getAdminCookieOptions,
   getAdminPortalScope,
   getAdminCookieName,
+  relayAdultAdminAuthToMainDomain,
 } from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 import { checkLoginIpLockout, recordFailedPasswordAttempt, clearLoginIpLockout } from '@/src/lib/login-lockout';
@@ -58,7 +60,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = verifyAdmin2FAServer(code, portal);
+    let result = verifyAdmin2FAServer(code, portal);
+    if ((!result.success || !result.token) && portal === 'adult') {
+      const relayed = await relayAdultAdminAuthToMainDomain('/api/admin/auth/verify-2fa', { code }, req);
+      if (relayed && relayed.data?.success) {
+        const localAdultToken = createAdminSessionToken('adult');
+        result = {
+          success: true,
+          token: localAdultToken,
+          usedBackupCode: Boolean(relayed.data.usedBackupCode),
+        };
+      }
+    }
+
     if (!result.success || !result.token) {
       const failStatus = recordFailedPasswordAttempt(req, lockoutScope);
       if (failStatus.blocked) {

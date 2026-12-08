@@ -137,6 +137,16 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={`dark scroll-smooth ${plusJakartaSans.variable}`}>
       <head>
+        <meta
+          name="google-adsense-account"
+          content={process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || 'ca-pub-5329614490007911'}
+        />
+        {customScripts?.googleVerificationCode && (
+          <meta name="google-site-verification" content={customScripts.googleVerificationCode} />
+        )}
+        {customScripts?.bingVerificationCode && (
+          <meta name="msvalidate.01" content={customScripts.bingVerificationCode} />
+        )}
         <link rel="icon" type="image/jpeg" href="/grouplinks.app.jpeg" />
         <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
         <link rel="shortcut icon" href="/grouplinks.app.jpeg" />
@@ -144,7 +154,10 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/grouplinks.app.jpeg" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://cdn.grouplinks.app" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://pagead2.googlesyndication.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://cdn.discordapp.com" />
+        <link rel="dns-prefetch" href="https://googleads.g.doubleclick.net" />
         <link rel="llms-txt" href="/llms.txt" />
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-slate-950 text-slate-100 antialiased font-sans flex flex-col selection:bg-emerald-500 selection:text-white">

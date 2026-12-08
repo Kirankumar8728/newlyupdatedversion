@@ -21,23 +21,29 @@ function escapeXml(unsafe: string): string {
  * for search engines that prefer index segmentation.
  */
 export async function GET() {
-  const baseUrl = getSiteUrl().replace(/\/+$/, '');
+  const { isAdultSubdomainRequest } = await import('@/src/lib/subdomain');
+  const isAdultSub = await isAdultSubdomainRequest();
+  const baseUrl = isAdultSub
+    ? 'https://adult.grouplinks.app'
+    : getSiteUrl().replace(/\/+$/, '');
   const now = new Date().toISOString();
 
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   xml += `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n`;
   xml += `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
 
-  const subSitemaps = [
-    '/sitemap-static.xml',
-    '/sitemap-groups.xml',
-    '/sitemap-categories.xml',
-    '/sitemap-platforms.xml',
-    '/sitemap-countries.xml',
-    '/sitemap-languages.xml',
-    '/sitemap-tags.xml',
-    '/sitemap-explore.xml',
-  ];
+  const subSitemaps = isAdultSub
+    ? ['/sitemap.xml', '/api/sitemap.xml']
+    : [
+        '/sitemap-static.xml',
+        '/sitemap-groups.xml',
+        '/sitemap-categories.xml',
+        '/sitemap-platforms.xml',
+        '/sitemap-countries.xml',
+        '/sitemap-languages.xml',
+        '/sitemap-tags.xml',
+        '/sitemap-explore.xml',
+      ];
 
   for (const sub of subSitemaps) {
     xml += `  <sitemap>\n`;
@@ -52,7 +58,7 @@ export async function GET() {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
       'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
-      'X-Robots-Tag': 'noindex',
+      'X-Robots-Tag': 'index, follow',
     },
   });
 }

@@ -2,7 +2,7 @@
 const nextConfig = {
   distDir: process.env.NODE_ENV === 'development' ? '.next-dev' : '.next',
   reactStrictMode: true,
-  compress: false,
+  compress: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   eslint: {
@@ -197,7 +197,7 @@ const nextConfig = {
       },
       // 4. Admin & User realtime dashboards & submission routes
       {
-        source: '/(admin|kiran8728|direct-pay|submit|submit-group)(.*)',
+        source: '/(admin|kiran8728|direct-pay|submit|submit-group|login|account|dashboard)(.*)',
         headers: [
           {
             key: 'Cache-Control',
@@ -221,22 +221,10 @@ const nextConfig = {
           },
         ],
       },
-      // 5. Default global security & content headers
+      // 5. Default global security & AdSense-compatible CSP headers (preserves Next.js ISR page caching)
       {
         source: '/((?!_next/static|_next/image|favicon.ico|api/avatar|image/|images/|icons/|fonts/).*)',
         headers: [
-          {
-            key: 'Cache-Control',
-            value: 'no-cache, no-store, must-revalidate, max-age=0, s-maxage=0',
-          },
-          {
-            key: 'CDN-Cache-Control',
-            value: 'no-store',
-          },
-          {
-            key: 'Surrogate-Control',
-            value: 'no-store',
-          },
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -252,13 +240,16 @@ const nextConfig = {
           {
             key: 'Content-Security-Policy',
             value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://accounts.google.com",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "font-src 'self' data: https://fonts.gstatic.com",
-              "img-src 'self' data: blob: https:",
-              "connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com https://*.google-analytics.com https://*.googletagmanager.com",
-              "frame-src 'self' https://accounts.google.com",
+              "default-src 'self' https: http: data: blob:",
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: blob: data:",
+              "style-src 'self' 'unsafe-inline' https: http:",
+              "font-src 'self' data: https: http:",
+              "img-src 'self' data: blob: https: http:",
+              "media-src 'self' data: blob: https: http:",
+              "connect-src 'self' https: http: wss: ws: data: blob:",
+              "frame-src 'self' https: http: data: blob:",
+              "child-src 'self' https: http: data: blob:",
+              "worker-src 'self' blob:",
               "frame-ancestors *",
             ].join('; '),
           },

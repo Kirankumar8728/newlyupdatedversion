@@ -106,15 +106,33 @@ interface PersistedAdminBootstrapFile {
   adult?: ClaimedPortalAdmin;
 }
 
+function getAdminBootstrapFileCandidates(): string[] {
+  const cwd = process.cwd();
+  return [
+    ADMIN_BOOTSTRAP_FILE,
+    path.resolve(cwd, '..', 'grouplinks.app', '.data', 'admin-bootstrap.json'),
+    path.resolve(cwd, '..', 'grouplinks.app', 'public_html', '.data', 'admin-bootstrap.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', '.data', 'admin-bootstrap.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', 'public_html', '.data', 'admin-bootstrap.json'),
+    path.resolve(cwd, '..', '..', '..', 'domains', 'grouplinks.app', 'public_html', '.data', 'admin-bootstrap.json'),
+  ];
+}
+
 function readAdminBootstrapFile(): PersistedAdminBootstrapFile {
-  try {
-    if (fs.existsSync(ADMIN_BOOTSTRAP_FILE)) {
-      const raw = fs.readFileSync(ADMIN_BOOTSTRAP_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch {}
-  return {};
+  const merged: PersistedAdminBootstrapFile = {};
+  for (const candidate of getAdminBootstrapFileCandidates()) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.main && !merged.main) merged.main = parsed.main;
+          if (parsed.adult && !merged.adult) merged.adult = parsed.adult;
+        }
+      }
+    } catch {}
+  }
+  return merged;
 }
 
 function writeAdminBootstrapFile(data: PersistedAdminBootstrapFile): void {
@@ -150,11 +168,21 @@ export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
   const mainBackup = parseBackupCodes(getServerEnv('ADMIN_BACKUP_CODES'));
 
   const bootstrap = readAdminBootstrapFile();
-  const claimed = scope === 'adult' ? bootstrap.adult : bootstrap.main;
+  const claimed = scope === 'adult' ? (bootstrap.adult || bootstrap.main) : bootstrap.main;
 
   if (scope === 'adult') {
-    const adultEmail = getServerEnv('ADULT_ADMIN_EMAIL').toLowerCase() || mainEmail || claimed?.email || '';
-    const adultUsername = getServerEnv('ADULT_ADMIN_USERNAME').toLowerCase() || mainUsername || claimed?.username || 'admin';
+    const adultEmail =
+      getServerEnv('ADULT_ADMIN_EMAIL').toLowerCase() ||
+      mainEmail ||
+      claimed?.email ||
+      bootstrap.main?.email ||
+      '';
+    const adultUsername =
+      getServerEnv('ADULT_ADMIN_USERNAME').toLowerCase() ||
+      mainUsername ||
+      claimed?.username ||
+      bootstrap.main?.username ||
+      'admin';
     const adultPassword = getServerEnv('ADULT_ADMIN_PASSWORD') || mainPassword;
     const adultTotp = getServerEnv('ADULT_ADMIN_TOTP_SECRET') || mainTotp;
     const adultBackupParsed = parseBackupCodes(getServerEnv('ADULT_ADMIN_BACKUP_CODES'));
@@ -165,7 +193,7 @@ export function getPortalAdminConfig(scope: AdminPortalScope = 'main') {
       email: adultEmail,
       username: adultUsername,
       password: adultPassword,
-      passwordHash: adultPassword ? '' : claimed?.passwordHash || '',
+      passwordHash: adultPassword ? '' : claimed?.passwordHash || bootstrap.main?.passwordHash || '',
       totpSecret: adultTotp,
       backupCodes: adultBackup,
       cookieName: 'gl_adult_admin_session',
@@ -290,15 +318,35 @@ interface PersistedAdminOtpFile {
   adultResetOtp?: AdminPasswordResetState | null;
 }
 
+function getAdminOtpStateFileCandidates(): string[] {
+  const cwd = process.cwd();
+  return [
+    ADMIN_OTP_STATE_FILE,
+    path.resolve(cwd, '..', 'grouplinks.app', '.data', 'admin-otp-state.json'),
+    path.resolve(cwd, '..', 'grouplinks.app', 'public_html', '.data', 'admin-otp-state.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', '.data', 'admin-otp-state.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', 'public_html', '.data', 'admin-otp-state.json'),
+    path.resolve(cwd, '..', '..', '..', 'domains', 'grouplinks.app', 'public_html', '.data', 'admin-otp-state.json'),
+  ];
+}
+
 function readPersistedAdminOtpFile(): PersistedAdminOtpFile {
-  try {
-    if (fs.existsSync(ADMIN_OTP_STATE_FILE)) {
-      const raw = fs.readFileSync(ADMIN_OTP_STATE_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch {}
-  return {};
+  const merged: PersistedAdminOtpFile = {};
+  for (const candidate of getAdminOtpStateFileCandidates()) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.loginOtp && !merged.loginOtp) merged.loginOtp = parsed.loginOtp;
+          if (parsed.resetOtp && !merged.resetOtp) merged.resetOtp = parsed.resetOtp;
+          if (parsed.adultLoginOtp && !merged.adultLoginOtp) merged.adultLoginOtp = parsed.adultLoginOtp;
+          if (parsed.adultResetOtp && !merged.adultResetOtp) merged.adultResetOtp = parsed.adultResetOtp;
+        }
+      }
+    } catch {}
+  }
+  return merged;
 }
 
 function writePersistedAdminOtpFile(patch: PersistedAdminOtpFile): void {
@@ -911,3 +959,63 @@ export function confirmAdminPasswordResetServer(
   const token = createAdminSessionToken(scope);
   return { success: true, token };
 }
+
+/**
+ * When adult.grouplinks.app runs as a separate server/process where SMTP or admin env variables
+ * were only configured on the main domain (grouplinks.app), relays the adult admin auth/OTP
+ * request to https://grouplinks.app/api/admin/auth/... with x-adult-subdomain: true.
+ */
+export async function relayAdultAdminAuthToMainDomain(
+  endpointPath: string,
+  body: Record<string, any> = {},
+  req?: NextRequest
+): Promise<{ ok: boolean; status: number; data: any } | null> {
+  // Prevent infinite loop if already relayed
+  if (req?.headers.get('x-adult-relay') === '1') {
+    return null;
+  }
+
+  const host = (
+    req?.headers.get('x-forwarded-host') ||
+    req?.headers.get('host') ||
+    ''
+  ).toLowerCase().split(',')[0].trim();
+
+  // If this request is already hitting the main domain or localhost dev preview, do not relay externally
+  if (
+    host === 'grouplinks.app' ||
+    host === 'www.grouplinks.app' ||
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1')
+  ) {
+    return null;
+  }
+
+  const mainBaseUrl = (
+    getServerEnv('MAIN_DOMAIN_URL') ||
+    'https://grouplinks.app'
+  ).replace(/\/+$/, '');
+
+  try {
+    const res = await fetch(`${mainBaseUrl}${endpointPath}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-adult-subdomain': 'true',
+        'x-adult-relay': '1',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    const data = await res.json().catch(() => null);
+    if (data && typeof data === 'object') {
+      return { ok: res.ok, status: res.status, data };
+    }
+  } catch (err: any) {
+    console.warn(`[admin-auth] Relay to main domain (${mainBaseUrl}${endpointPath}) failed:`, err?.message);
+  }
+  return null;
+}
+

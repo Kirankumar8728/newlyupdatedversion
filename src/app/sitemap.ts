@@ -2,11 +2,10 @@ import { MetadataRoute } from 'next';
 import { getSiteUrl } from '@/src/lib/rank';
 import { getActiveGroupsForSitemapChunk } from '@/src/lib/groups-dal';
 import { getPublishedBlogPosts } from '@/src/lib/blog-dal';
+import { getVisibleTaxonomyCategories } from '@/src/lib/taxonomy';
 import {
-  CATEGORIES,
   REGIONS,
   LANGUAGES,
-  categoryToSlug,
   countryToSlug,
   languageToSlug,
   getGroupUrlPath,
@@ -14,11 +13,29 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const ADULT_TAG_BLOCKLIST = new Set([
+  'adult',
+  '18+',
+  '18',
+  'nsfw',
+  'porn',
+  'xxx',
+  'sex',
+  'nude',
+  'nudes',
+  'onlyfans',
+  'desibhabhi',
+  'hentai',
+  'erotic',
+  'hookup',
+  'camgirls',
+]);
+
 /**
  * Native Next.js App Router dynamic XML sitemap (/sitemap.xml).
  * Strictly isolated per domain:
  * - adult.grouplinks.app serves ONLY adult 18+ groups & adult-domain blog posts.
- * - grouplinks.app serves ONLY non-adult groups & main-domain blog posts.
+ * - grouplinks.app serves ONLY non-adult groups & main-domain blog posts (100% AdSense family-safe).
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { isAdultSubdomainRequest } = await import('@/src/lib/subdomain');
@@ -68,7 +85,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return entries;
   }
 
-  // 1. Static Gateways & Platform Hubs (Main Domain Only)
+  // 1. Static Gateways & Platform Hubs (Main Domain Only - AdSense Compliant & E-E-A-T Complete)
   const staticGateways: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}`,
@@ -101,7 +118,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.95,
     },
     {
-      url: `${baseUrl}/discord-groups`,
+      url: `${baseUrl}/instagram-groups`,
       lastModified: now,
       changeFrequency: 'daily',
       priority: 0.90,
@@ -194,10 +211,40 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: `${baseUrl}/about`,
       lastModified: now,
       changeFrequency: 'monthly',
-      priority: 0.60,
+      priority: 0.65,
+    },
+    {
+      url: `${baseUrl}/editorial-standards`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.65,
+    },
+    {
+      url: `${baseUrl}/verification`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.65,
+    },
+    {
+      url: `${baseUrl}/safety`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.65,
     },
     {
       url: `${baseUrl}/guidelines`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.60,
+    },
+    {
+      url: `${baseUrl}/contact`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.60,
+    },
+    {
+      url: `${baseUrl}/dmca`,
       lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.50,
@@ -206,19 +253,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: `${baseUrl}/privacy`,
       lastModified: now,
       changeFrequency: 'monthly',
-      priority: 0.40,
+      priority: 0.50,
     },
     {
       url: `${baseUrl}/terms`,
       lastModified: now,
       changeFrequency: 'monthly',
-      priority: 0.40,
+      priority: 0.50,
     },
   ];
 
-  // 2. Dynamic Category Hubs
-  const categoryEntries: MetadataRoute.Sitemap = CATEGORIES.map((cat) => ({
-    url: `${baseUrl}/category/${categoryToSlug(cat)}`,
+  // 2. Dynamic Category Hubs (Canonical /categories/[slug], strictly excluding Adult 18+ on main domain)
+  const categoryEntries: MetadataRoute.Sitemap = getVisibleTaxonomyCategories().map((cat) => ({
+    url: `${baseUrl}/categories/${cat.slug}`,
     lastModified: now,
     changeFrequency: 'daily',
     priority: 0.85,
@@ -240,7 +287,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.80,
   }));
 
-  // 5. Dynamic Active Groups & Tags
+  // 5. Dynamic Active Groups & Tags (Safe Mode Filtered)
   let groupEntries: MetadataRoute.Sitemap = [];
   let tagEntries: MetadataRoute.Sitemap = [];
   try {
@@ -256,7 +303,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if (group.customTags && Array.isArray(group.customTags)) {
         for (const t of group.customTags) {
           if (t && t.trim()) {
-            uniqueTags.add(t.trim().replace(/^#/, ''));
+            const cleanTag = t.trim().replace(/^#+/, '').toLowerCase();
+            if (cleanTag && !ADULT_TAG_BLOCKLIST.has(cleanTag)) {
+              uniqueTags.add(cleanTag);
+            }
           }
         }
       }

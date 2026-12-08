@@ -4,6 +4,7 @@ import {
   sendAdminLoginOtpServer,
   getAdminPortalScope,
   getPortalAdminConfig,
+  relayAdultAdminAuthToMainDomain,
 } from '@/src/lib/admin-auth';
 import { checkRateLimit, rateLimitResponse } from '@/src/lib/rate-limit';
 import { checkLoginIpLockout, recordFailedPasswordAttempt, clearLoginIpLockout } from '@/src/lib/login-lockout';
@@ -62,6 +63,18 @@ export async function POST(req: NextRequest) {
 
     const result = verifyAdminPrimaryCredentialsServer(usernameOrEmail, password, portal);
     if (!result.success) {
+      // If adult subdomain lacks local admin credentials, relay primary verification + OTP dispatch to main domain grouplinks.app
+      if (portal === 'adult' && result.error?.toLowerCase().includes('not configured')) {
+        const relayed = await relayAdultAdminAuthToMainDomain('/api/admin/auth/login', { usernameOrEmail, password }, req);
+        if (relayed && relayed.data?.success) {
+          clearLoginIpLockout(req, lockoutScope);
+          return NextResponse.json(
+            { ...relayed.data, portal: 'adult' },
+            { headers: NO_CACHE_HEADERS }
+          );
+        }
+      }
+
       const failStatus = recordFailedPasswordAttempt(req, lockoutScope);
       if (failStatus.blocked) {
         return NextResponse.json(
@@ -98,7 +111,15 @@ export async function POST(req: NextRequest) {
     let dispatchMsg = '';
     if (twoFactorMethod === 'email_otp') {
       const otpSendResult = await sendAdminLoginOtpServer(portal);
-      if (!otpSendResult.success) {
+      if (!otpSendResult.success && portal === 'adult' && otpSendResult.configMissing) {
+        const relayedOtp = await relayAdultAdminAuthToMainDomain('/api/admin/auth/send-otp', { email: usernameOrEmail }, req);
+        if (relayedOtp && relayedOtp.data?.success) {
+          otpDispatched = true;
+          dispatchMsg = relayedOtp.data.message || 'A 6-digit verification code has been dispatched via grouplinks.app SMTP.';
+        }
+      }
+
+      if (!otpDispatched && !otpSendResult.success) {
         return NextResponse.json(
           {
             success: false,
@@ -109,8 +130,10 @@ export async function POST(req: NextRequest) {
           { status: otpSendResult.configMissing ? 400 : 422, headers: NO_CACHE_HEADERS }
         );
       }
-      otpDispatched = true;
-      dispatchMsg = otpSendResult.message;
+      if (!otpDispatched) {
+        otpDispatched = true;
+        dispatchMsg = otpSendResult.message;
+      }
     }
 
     return NextResponse.json(
