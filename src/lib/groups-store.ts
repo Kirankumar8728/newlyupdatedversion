@@ -348,6 +348,154 @@ export async function purgeAllSeedGroups(): Promise<{ success: boolean; deletedC
   };
 }
 
+let mysqlDiskSyncInFlight = false;
+let mysqlDiskSyncedOnce = false;
+
+export async function syncGroupsBatchToMySQL(groupsToSync: Group[], truncateFirst = false): Promise<void> {
+  const pool = getPool();
+  if (!pool || !Array.isArray(groupsToSync) || groupsToSync.length === 0) return;
+
+  try {
+    await ensureDatabaseSchema(pool);
+    if (truncateFirst) {
+      await pool.query('DELETE FROM groups_dir');
+    }
+
+    const usedSlugs = new Set<string>();
+    const CHUNK_SIZE = 100;
+    for (let i = 0; i < groupsToSync.length; i += CHUNK_SIZE) {
+      const chunk = groupsToSync.slice(i, i + CHUNK_SIZE);
+      const placeholders: string[] = [];
+      const values: any[] = [];
+      const nowIso = new Date().toISOString();
+
+      for (let j = 0; j < chunk.length; j++) {
+        const rawG = chunk[j];
+        const g = sanitizeRestoredGroup(rawG, i + j);
+        const id = (g.id || `grp-${Date.now()}-${i + j}`).slice(0, 50);
+        let slug = (g.slug || generateSlug(g.title || id) || id).slice(0, 240);
+        if (usedSlugs.has(slug.toLowerCase())) {
+          slug = `${slug.slice(0, 210)}-${id.slice(-20)}`;
+        }
+        usedSlugs.add(slug.toLowerCase());
+
+        placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        values.push(
+          id,
+          slug,
+          (g.title || 'Untitled Community').slice(0, 255),
+          g.description || '',
+          g.url || '#',
+          (g.platform || 'whatsapp').toLowerCase().slice(0, 50),
+          (g.category || 'General').slice(0, 100),
+          (g.language || 'English').slice(0, 50),
+          (g.region || 'Global').slice(0, 100),
+          JSON.stringify(Array.isArray(g.customTags) ? g.customTags : []),
+          g.imageUrl || '',
+          Number(g.memberCount) || 0,
+          g.verified ? 1 : 0,
+          g.isNsfw ? 1 : 0,
+          (g.status || 'approved').slice(0, 50),
+          g.isActive !== false ? 1 : 0,
+          Number(g.safetyScore) || 95,
+          Number(g.growthRate) || 12,
+          Number(g.clicks) || 0,
+          Number(g.upvotes) || 0,
+          Number(g.bookmarks) || 0,
+          g.createdAt || nowIso,
+          g.publishedAt || g.createdAt || nowIso,
+          nowIso,
+          JSON.stringify(Array.isArray(g.comments) ? g.comments : [])
+        );
+      }
+
+      await pool.query(
+        `INSERT INTO groups_dir (
+          id, slug, title, description, url, platform, category,
+          language, region, customTags, imageUrl, memberCount,
+          verified, isNsfw, status, isActive, safetyScore,
+          growthRate, clicks, upvotes, bookmarks, createdAt,
+          publishedAt, updatedAt, comments
+        ) VALUES ${placeholders.join(', ')}
+        ON DUPLICATE KEY UPDATE
+          title = VALUES(title),
+          description = VALUES(description),
+          url = VALUES(url),
+          platform = VALUES(platform),
+          category = VALUES(category),
+          language = VALUES(language),
+          region = VALUES(region),
+          customTags = VALUES(customTags),
+          imageUrl = VALUES(imageUrl),
+          memberCount = VALUES(memberCount),
+          verified = VALUES(verified),
+          isNsfw = VALUES(isNsfw),
+          status = VALUES(status),
+          isActive = VALUES(isActive),
+          safetyScore = VALUES(safetyScore),
+          growthRate = VALUES(growthRate),
+          updatedAt = VALUES(updatedAt),
+          comments = VALUES(comments)`,
+        values
+      );
+    }
+  } catch (err: any) {
+    console.warn('[MySQL syncGroupsBatchToMySQL notice]:', err?.message);
+  }
+}
+
+function triggerBackgroundMysqlDiskSync(): void {
+  if (mysqlDiskSyncInFlight || mysqlDiskSyncedOnce) return;
+  const pool = getPool();
+  if (!pool) return;
+
+  mysqlDiskSyncInFlight = true;
+  (async () => {
+    try {
+      await ensureDatabaseSchema(pool);
+      const [countRows]: any = await pool.query('SELECT COUNT(*) AS total FROM groups_dir');
+      const mysqlTotal = Number(countRows?.[0]?.total || 0);
+      const diskTotal = globalForGroups.nexusGroupsDatabase?.length || 0;
+
+      if (diskTotal > 0 && mysqlTotal < diskTotal * 0.5) {
+        // MySQL table is empty or missing restored backup groups -> populate MySQL automatically
+        await syncGroupsBatchToMySQL(globalForGroups.nexusGroupsDatabase, false);
+      } else if (mysqlTotal > diskTotal && mysqlTotal > 0) {
+        // MySQL has more groups than local disk after a GitHub deployment -> hydrate disk & RAM from MySQL
+        const [rows]: any = await pool.query('SELECT * FROM groups_dir ORDER BY createdAt DESC');
+        if (Array.isArray(rows) && rows.length > 0) {
+          const restored = rows.map((r: any, idx: number) => {
+            let parsedTags: string[] = [];
+            try {
+              parsedTags = typeof r.customTags === 'string' ? JSON.parse(r.customTags) : Array.isArray(r.customTags) ? r.customTags : [];
+            } catch {}
+            let parsedComments: any[] = [];
+            try {
+              parsedComments = typeof r.comments === 'string' ? JSON.parse(r.comments) : Array.isArray(r.comments) ? r.comments : [];
+            } catch {}
+            return sanitizeRestoredGroup({
+              ...r,
+              customTags: parsedTags,
+              comments: parsedComments,
+              verified: Boolean(r.verified),
+              isNsfw: Boolean(r.isNsfw),
+              isActive: r.isActive !== undefined ? Boolean(r.isActive) : true,
+            }, idx);
+          });
+          globalForGroups.nexusGroupsDatabase = restored;
+          rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+          saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+        }
+      }
+      mysqlDiskSyncedOnce = true;
+    } catch (err: any) {
+      console.warn('[GROUPS STORE] Background MySQL <-> Disk sync notice:', err?.message);
+    } finally {
+      mysqlDiskSyncInFlight = false;
+    }
+  })();
+}
+
 function syncDatabaseFromSeeds(): void {
   const fromDisk = loadGroupsFromDisk();
 
@@ -357,13 +505,15 @@ function syncDatabaseFromSeeds(): void {
     globalForGroups.nexusGroupsDatabase = [];
   }
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+  triggerBackgroundMysqlDiskSync();
 }
 
-// Initial boot: load existing database from disk
+// Initial boot: load existing database from disk and sync with MySQL
 if (!globalForGroups.nexusGroupsDatabase || globalForGroups.nexusGroupsDatabase.length === 0) {
   syncDatabaseFromSeeds();
 } else {
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+  triggerBackgroundMysqlDiskSync();
 }
 
 // Also load reports and keywords from disk if available
@@ -405,6 +555,8 @@ export function getGroupsDatabase(): Group[] {
 
   if (!globalForGroups.nexusGroupsDatabase || globalForGroups.nexusGroupsDatabase.length === 0) {
     syncDatabaseFromSeeds();
+  } else {
+    triggerBackgroundMysqlDiskSync();
   }
 
   if (groupsLookupIndex.size === 0 && globalForGroups.nexusGroupsDatabase.length > 0) {
@@ -551,7 +703,7 @@ function sanitizeRestoredGroup(g: any, idx: number = 0): Group {
   };
 }
 
-export function replaceGroupsDatabase(newGroups: Group[]): { success: boolean; total: number; totalComments: number } {
+export function replaceGroupsDatabase(newGroups: Group[]): { success: boolean; total: number; totalComments: number; mysqlPromise: Promise<void> } {
   const sanitized = newGroups.map((g, idx) => sanitizeRestoredGroup(g, idx));
   globalForGroups.nexusGroupsDatabase = [...sanitized].sort(
     (a, b) => new Date(b.createdAt || Date.now()).getTime() - new Date(a.createdAt || Date.now()).getTime()
@@ -563,77 +715,21 @@ export function replaceGroupsDatabase(newGroups: Group[]): { success: boolean; t
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
   saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
 
-  // Execute raw MySQL truncate and batch insert via src/lib/db.ts
-  const pool = getPool();
-  if (pool && sanitized.length > 0) {
-    (async () => {
-      try {
-        await ensureDatabaseSchema(pool);
-        await pool.query('DELETE FROM groups_dir');
-        const CHUNK_SIZE = 50;
-        for (let i = 0; i < sanitized.length; i += CHUNK_SIZE) {
-          const chunk = sanitized.slice(i, i + CHUNK_SIZE);
-          const placeholders: string[] = [];
-          const values: any[] = [];
-          for (const g of chunk) {
-            placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            const nowIso = new Date().toISOString();
-            values.push(
-              g.id,
-              g.slug,
-              g.title || 'Untitled Community',
-              g.description || '',
-              g.url || '#',
-              (g.platform || 'whatsapp').toLowerCase(),
-              g.category || 'General',
-              g.language || 'English',
-              g.region || 'Global',
-              JSON.stringify(Array.isArray(g.customTags) ? g.customTags : []),
-              g.imageUrl || '',
-              Number(g.memberCount) || 0,
-              g.verified ? 1 : 0,
-              g.isNsfw ? 1 : 0,
-              g.status || 'approved',
-              g.isActive !== false ? 1 : 0,
-              Number(g.safetyScore) || 95,
-              Number(g.growthRate) || 12,
-              Number(g.clicks) || 0,
-              Number(g.upvotes) || 0,
-              Number(g.bookmarks) || 0,
-              g.createdAt || nowIso,
-              g.publishedAt || nowIso,
-              nowIso,
-              JSON.stringify(Array.isArray(g.comments) ? g.comments : [])
-            );
-          }
-          await pool.query(
-            `INSERT IGNORE INTO groups_dir (
-              id, slug, title, description, url, platform, category,
-              language, region, customTags, imageUrl, memberCount,
-              verified, isNsfw, status, isActive, safetyScore,
-              growthRate, clicks, upvotes, bookmarks, createdAt,
-              publishedAt, updatedAt, comments
-            ) VALUES ${placeholders.join(', ')}`,
-            values
-          );
-        }
-      } catch (err: any) {
-        console.warn('[MySQL replaceGroupsDatabase notice]:', err?.message);
-      }
-    })();
-  }
+  const mysqlPromise = syncGroupsBatchToMySQL(sanitized, true);
 
-  return { success: true, total: globalForGroups.nexusGroupsDatabase.length, totalComments };
+  return { success: true, total: globalForGroups.nexusGroupsDatabase.length, totalComments, mysqlPromise };
 }
 
-export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; added: number; updated: number; total: number; totalComments: number } {
+export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; added: number; updated: number; total: number; totalComments: number; mysqlPromise: Promise<void> } {
   const db = globalForGroups.nexusGroupsDatabase;
   let added = 0;
   let updated = 0;
+  const sanitizedIncoming: Group[] = [];
 
   newGroups.forEach((incomingRaw, idx) => {
     if (!incomingRaw) return;
     const incoming = sanitizeRestoredGroup(incomingRaw, idx);
+    sanitizedIncoming.push(incoming);
 
     const existingIndex = db.findIndex(
       g => g.id === incoming.id || (g.slug && g.slug === incoming.slug) || (g.url && incoming.url && g.url.toLowerCase() === incoming.url.toLowerCase())
@@ -641,7 +737,6 @@ export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; add
 
     if (existingIndex !== -1) {
       const existing = db[existingIndex];
-      // Merge comments without duplicating comment IDs, retaining all comment data
       const existingComments = Array.isArray(existing.comments) ? existing.comments : [];
       const incomingComments = Array.isArray(incoming.comments) ? incoming.comments : [];
       
@@ -685,68 +780,9 @@ export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; add
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
   saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
 
-  // Execute raw MySQL batch insert via src/lib/db.ts
-  const pool = getPool();
-  if (pool && newGroups.length > 0) {
-    (async () => {
-      try {
-        await ensureDatabaseSchema(pool);
-        const CHUNK_SIZE = 50;
-        for (let i = 0; i < newGroups.length; i += CHUNK_SIZE) {
-          const chunk = newGroups.slice(i, i + CHUNK_SIZE);
-          const placeholders: string[] = [];
-          const values: any[] = [];
-          for (const g of chunk) {
-            placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            const id = g.id || `grp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-            const slug = g.slug || generateSlug(g.title || id);
-            const nowIso = new Date().toISOString();
-            values.push(
-              id,
-              slug,
-              g.title || 'Untitled Community',
-              g.description || '',
-              g.url || '#',
-              (g.platform || 'whatsapp').toLowerCase(),
-              g.category || 'General',
-              g.language || 'English',
-              g.region || 'Global',
-              JSON.stringify(Array.isArray(g.customTags) ? g.customTags : []),
-              g.imageUrl || '',
-              Number(g.memberCount) || 0,
-              g.verified ? 1 : 0,
-              g.isNsfw ? 1 : 0,
-              g.status || 'approved',
-              g.isActive !== false ? 1 : 0,
-              Number(g.safetyScore) || 95,
-              Number(g.growthRate) || 12,
-              Number(g.clicks) || 0,
-              Number(g.upvotes) || 0,
-              Number(g.bookmarks) || 0,
-              g.createdAt || nowIso,
-              g.publishedAt || nowIso,
-              nowIso,
-              JSON.stringify(Array.isArray(g.comments) ? g.comments : [])
-            );
-          }
-          await pool.query(
-            `INSERT IGNORE INTO groups_dir (
-              id, slug, title, description, url, platform, category,
-              language, region, customTags, imageUrl, memberCount,
-              verified, isNsfw, status, isActive, safetyScore,
-              growthRate, clicks, upvotes, bookmarks, createdAt,
-              publishedAt, updatedAt, comments
-            ) VALUES ${placeholders.join(', ')}`,
-            values
-          );
-        }
-      } catch (err: any) {
-        console.warn('[MySQL mergeGroupsDatabase notice]:', err?.message);
-      }
-    })();
-  }
+  const mysqlPromise = syncGroupsBatchToMySQL(sanitizedIncoming, false);
 
-  return { success: true, added, updated, total: db.length, totalComments };
+  return { success: true, added, updated, total: db.length, totalComments, mysqlPromise };
 }
 
 export interface GetGroupsOptions {

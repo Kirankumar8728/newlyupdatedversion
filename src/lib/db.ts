@@ -3,100 +3,220 @@ import fs from 'fs';
 import path from 'path';
 import { getServerEnv } from './env-loader';
 
+interface ResolvedMySqlConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+}
+
+function resolveMySqlConfig(): ResolvedMySqlConfig | null {
+  const disableMysql = getServerEnv('DISABLE_MYSQL');
+  if (disableMysql === 'true') return null;
+
+  const dbUrl = getServerEnv('DATABASE_URL') || getServerEnv('MYSQL_URL');
+  if (dbUrl && dbUrl.startsWith('mysql')) {
+    try {
+      const parsed = new URL(dbUrl);
+      const database = parsed.pathname.replace(/^\//, '').trim();
+      const user = decodeURIComponent(parsed.username || '').trim();
+      const password = decodeURIComponent(parsed.password || '');
+      const host = (parsed.hostname || '127.0.0.1').trim();
+      const port = Number(parsed.port) || 3306;
+      if (database && user) {
+        return { host, port, user, password, database };
+      }
+    } catch {}
+  }
+
+  const database = (
+    getServerEnv('DB_NAME') ||
+    getServerEnv('DB_DATABASE') ||
+    getServerEnv('MYSQL_DATABASE') ||
+    getServerEnv('MYSQL_DB')
+  ).trim();
+
+  const user = (
+    getServerEnv('DB_USER') ||
+    getServerEnv('DB_USERNAME') ||
+    getServerEnv('MYSQL_USER') ||
+    getServerEnv('MYSQL_USERNAME')
+  ).trim();
+
+  const password =
+    getServerEnv('DB_PASSWORD') ||
+    getServerEnv('DB_PASS') ||
+    getServerEnv('MYSQL_PASSWORD') ||
+    getServerEnv('MYSQL_PASS') ||
+    getServerEnv('MYSQL_ROOT_PASSWORD') ||
+    '';
+
+  const host = (
+    getServerEnv('DB_HOST') ||
+    getServerEnv('MYSQL_HOST') ||
+    (database && user ? '127.0.0.1' : '')
+  ).trim();
+
+  const port = Number(getServerEnv('DB_PORT') || getServerEnv('MYSQL_PORT')) || 3306;
+
+  if (!host || !database || !user) {
+    return null;
+  }
+
+  return { host, port, user, password, database };
+}
+
 /**
  * Checks if MySQL database environment variables are configured.
  */
 export function isMySQLConfigured(): boolean {
-  const disableMysql = getServerEnv('DISABLE_MYSQL');
-  if (disableMysql === 'true') return false;
-  return Boolean(
-    getServerEnv('DB_HOST') &&
-    getServerEnv('DB_NAME') &&
-    (getServerEnv('DB_USER') || getServerEnv('MYSQL_USER'))
-  );
+  return Boolean(resolveMySqlConfig());
 }
 
 // MySQL Pool setup
 let pool: mysql.Pool | null = null;
 let schemaInitialized = false;
+let schemaInitPromise: Promise<void> | null = null;
 
 /**
  * Automatically bootstraps required MySQL tables on a fresh database
- * (e.g. after moving server location or creating a new Hostinger MySQL database).
+ * AND ensures any older `groups_dir` table has all required columns.
  */
 export async function ensureDatabaseSchema(targetPool?: mysql.Pool | null): Promise<void> {
   if (schemaInitialized) return;
+  if (schemaInitPromise) return schemaInitPromise;
+
   const activePool = targetPool || getPool();
   if (!activePool) return;
-  schemaInitialized = true;
 
-  try {
-    await activePool.query(`
-      CREATE TABLE IF NOT EXISTS groups_dir (
-        id VARCHAR(50) PRIMARY KEY,
-        slug VARCHAR(255) UNIQUE NOT NULL,
-        title VARCHAR(255) NOT NULL,
-        description TEXT,
-        url TEXT NOT NULL,
-        platform VARCHAR(50) NOT NULL,
-        category VARCHAR(100) NOT NULL,
-        language VARCHAR(50) DEFAULT 'English',
-        region VARCHAR(100) DEFAULT 'Global',
-        customTags JSON,
-        imageUrl TEXT,
-        bannerUrl TEXT,
-        memberCount INT DEFAULT 0,
-        growthRate DECIMAL(10,2) DEFAULT 0,
-        clicks INT DEFAULT 0,
-        upvotes INT DEFAULT 0,
-        shares INT DEFAULT 0,
-        bookmarks INT DEFAULT 0,
-        rating DECIMAL(3,2) DEFAULT 0,
-        ratingCount INT DEFAULT 0,
-        verified BOOLEAN DEFAULT false,
-        featured BOOLEAN DEFAULT false,
-        isNsfw BOOLEAN DEFAULT false,
-        isSticky BOOLEAN DEFAULT false,
-        stickyUntil DATETIME DEFAULT NULL,
-        stickyOrder INT DEFAULT 999,
-        isPromoted BOOLEAN DEFAULT false,
-        safetyScore INT DEFAULT 95,
-        rankScore INT DEFAULT 88,
-        dailyRankScore INT DEFAULT 0,
-        createdAt VARCHAR(64) DEFAULT NULL,
-        publishedAt VARCHAR(64) DEFAULT NULL,
-        updatedAt VARCHAR(64) DEFAULT NULL,
-        authorName VARCHAR(255) DEFAULT 'Community Member',
-        authorEmail VARCHAR(255) DEFAULT NULL,
-        claimedByUserId VARCHAR(255) DEFAULT NULL,
-        owner_id VARCHAR(255) DEFAULT NULL,
-        isClaimed BOOLEAN DEFAULT false,
-        rulesSummary TEXT DEFAULT NULL,
-        comments JSON DEFAULT NULL,
-        status VARCHAR(50) DEFAULT 'approved',
-        isActive BOOLEAN DEFAULT true,
-        isExpired BOOLEAN DEFAULT false,
-        expiredReason VARCHAR(255) DEFAULT NULL,
-        healthStatus VARCHAR(50) DEFAULT NULL,
-        isUpdateLocked BOOLEAN DEFAULT false,
-        metadataSource VARCHAR(50) DEFAULT NULL,
-        fallbackMetadata BOOLEAN DEFAULT false,
-        lastMetadataFetchAt VARCHAR(100) DEFAULT NULL,
-        metadataFetchError TEXT DEFAULT NULL,
-        normalizedUrl TEXT DEFAULT NULL,
-        platformHandle VARCHAR(255) DEFAULT NULL,
-        onlineCount INT DEFAULT 0,
-        INDEX idx_groups_slug (slug),
-        INDEX idx_groups_active_created (isActive, createdAt, id),
-        INDEX idx_groups_active_category (isActive, category),
-        INDEX idx_groups_active_platform (isActive, platform),
-        INDEX idx_groups_active_nsfw (isActive, isNsfw)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    `);
-  } catch (err: any) {
-    schemaInitialized = false;
-    console.warn('[DB] Schema auto-init notice:', err?.message);
-  }
+  schemaInitPromise = (async () => {
+    try {
+      await activePool.query(`
+        CREATE TABLE IF NOT EXISTS groups_dir (
+          id VARCHAR(50) PRIMARY KEY,
+          slug VARCHAR(255) UNIQUE NOT NULL,
+          title VARCHAR(255) NOT NULL,
+          description TEXT,
+          url TEXT NOT NULL,
+          platform VARCHAR(50) NOT NULL,
+          category VARCHAR(100) NOT NULL,
+          language VARCHAR(50) DEFAULT 'English',
+          region VARCHAR(100) DEFAULT 'Global',
+          customTags JSON,
+          imageUrl TEXT,
+          bannerUrl TEXT,
+          memberCount INT DEFAULT 0,
+          growthRate DECIMAL(10,2) DEFAULT 0,
+          clicks INT DEFAULT 0,
+          upvotes INT DEFAULT 0,
+          shares INT DEFAULT 0,
+          bookmarks INT DEFAULT 0,
+          rating DECIMAL(3,2) DEFAULT 0,
+          ratingCount INT DEFAULT 0,
+          verified BOOLEAN DEFAULT false,
+          featured BOOLEAN DEFAULT false,
+          isNsfw BOOLEAN DEFAULT false,
+          isSticky BOOLEAN DEFAULT false,
+          stickyUntil DATETIME DEFAULT NULL,
+          stickyOrder INT DEFAULT 999,
+          isPromoted BOOLEAN DEFAULT false,
+          safetyScore INT DEFAULT 95,
+          rankScore INT DEFAULT 88,
+          dailyRankScore INT DEFAULT 0,
+          createdAt VARCHAR(64) DEFAULT NULL,
+          publishedAt VARCHAR(64) DEFAULT NULL,
+          updatedAt VARCHAR(64) DEFAULT NULL,
+          authorName VARCHAR(255) DEFAULT 'Community Member',
+          authorEmail VARCHAR(255) DEFAULT NULL,
+          claimedByUserId VARCHAR(255) DEFAULT NULL,
+          owner_id VARCHAR(255) DEFAULT NULL,
+          isClaimed BOOLEAN DEFAULT false,
+          rulesSummary TEXT DEFAULT NULL,
+          comments JSON DEFAULT NULL,
+          status VARCHAR(50) DEFAULT 'approved',
+          isActive BOOLEAN DEFAULT true,
+          isExpired BOOLEAN DEFAULT false,
+          expiredReason VARCHAR(255) DEFAULT NULL,
+          healthStatus VARCHAR(50) DEFAULT NULL,
+          isUpdateLocked BOOLEAN DEFAULT false,
+          metadataSource VARCHAR(50) DEFAULT NULL,
+          fallbackMetadata BOOLEAN DEFAULT false,
+          lastMetadataFetchAt VARCHAR(100) DEFAULT NULL,
+          metadataFetchError TEXT DEFAULT NULL,
+          normalizedUrl TEXT DEFAULT NULL,
+          platformHandle VARCHAR(255) DEFAULT NULL,
+          onlineCount INT DEFAULT 0,
+          INDEX idx_groups_slug (slug),
+          INDEX idx_groups_active_created (isActive, createdAt, id),
+          INDEX idx_groups_active_category (isActive, category),
+          INDEX idx_groups_active_platform (isActive, platform),
+          INDEX idx_groups_active_nsfw (isActive, isNsfw)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      // Inspect existing columns and auto-add any missing ones on legacy tables
+      const [cols]: any = await activePool.query('SHOW COLUMNS FROM groups_dir');
+      if (Array.isArray(cols)) {
+        const existingCols = new Set(cols.map((c: any) => String(c.Field || '').toLowerCase()));
+        const requiredColumns: Array<[string, string]> = [
+          ['customTags', 'JSON DEFAULT NULL'],
+          ['imageUrl', 'TEXT DEFAULT NULL'],
+          ['bannerUrl', 'TEXT DEFAULT NULL'],
+          ['memberCount', 'INT DEFAULT 0'],
+          ['growthRate', 'DECIMAL(10,2) DEFAULT 0'],
+          ['clicks', 'INT DEFAULT 0'],
+          ['upvotes', 'INT DEFAULT 0'],
+          ['shares', 'INT DEFAULT 0'],
+          ['bookmarks', 'INT DEFAULT 0'],
+          ['rating', 'DECIMAL(3,2) DEFAULT 0'],
+          ['ratingCount', 'INT DEFAULT 0'],
+          ['verified', 'BOOLEAN DEFAULT false'],
+          ['featured', 'BOOLEAN DEFAULT false'],
+          ['isNsfw', 'BOOLEAN DEFAULT false'],
+          ['isSticky', 'BOOLEAN DEFAULT false'],
+          ['stickyUntil', 'DATETIME DEFAULT NULL'],
+          ['stickyOrder', 'INT DEFAULT 999'],
+          ['isPromoted', 'BOOLEAN DEFAULT false'],
+          ['safetyScore', 'INT DEFAULT 95'],
+          ['rankScore', 'INT DEFAULT 88'],
+          ['dailyRankScore', 'INT DEFAULT 0'],
+          ['createdAt', 'VARCHAR(64) DEFAULT NULL'],
+          ['publishedAt', 'VARCHAR(64) DEFAULT NULL'],
+          ['updatedAt', 'VARCHAR(64) DEFAULT NULL'],
+          ['authorName', "VARCHAR(255) DEFAULT 'Community Member'"],
+          ['authorEmail', 'VARCHAR(255) DEFAULT NULL'],
+          ['claimedByUserId', 'VARCHAR(255) DEFAULT NULL'],
+          ['owner_id', 'VARCHAR(255) DEFAULT NULL'],
+          ['isClaimed', 'BOOLEAN DEFAULT false'],
+          ['rulesSummary', 'TEXT DEFAULT NULL'],
+          ['comments', 'JSON DEFAULT NULL'],
+          ['status', "VARCHAR(50) DEFAULT 'approved'"],
+          ['isActive', 'BOOLEAN DEFAULT true'],
+          ['isExpired', 'BOOLEAN DEFAULT false'],
+          ['expiredReason', 'VARCHAR(255) DEFAULT NULL'],
+          ['healthStatus', 'VARCHAR(50) DEFAULT NULL'],
+          ['isUpdateLocked', 'BOOLEAN DEFAULT false'],
+          ['onlineCount', 'INT DEFAULT 0'],
+        ];
+
+        for (const [colName, colDef] of requiredColumns) {
+          if (!existingCols.has(colName.toLowerCase())) {
+            await activePool.query(`ALTER TABLE groups_dir ADD COLUMN ${colName} ${colDef}`).catch(() => {});
+          }
+        }
+      }
+
+      schemaInitialized = true;
+    } catch (err: any) {
+      schemaInitialized = false;
+      console.warn('[DB] Schema auto-init notice:', err?.message);
+    } finally {
+      schemaInitPromise = null;
+    }
+  })();
+
+  return schemaInitPromise;
 }
 
 /**
@@ -106,14 +226,15 @@ export function getPool(): mysql.Pool | null {
   if (getServerEnv('DISABLE_MYSQL') === 'true') return null;
   if (pool) return pool;
 
-  if (isMySQLConfigured()) {
+  const cfg = resolveMySqlConfig();
+  if (cfg) {
     try {
       pool = mysql.createPool({
-        host: getServerEnv('DB_HOST'),
-        user: getServerEnv('DB_USER') || getServerEnv('MYSQL_USER') || 'root',
-        password: getServerEnv('DB_PASSWORD') || getServerEnv('MYSQL_PASSWORD') || '',
-        database: getServerEnv('DB_NAME'),
-        port: Number(getServerEnv('DB_PORT') || getServerEnv('MYSQL_PORT')) || 3306,
+        host: cfg.host,
+        user: cfg.user,
+        password: cfg.password,
+        database: cfg.database,
+        port: cfg.port,
         waitForConnections: true,
         connectionLimit: 10,
         connectTimeout: 5000,

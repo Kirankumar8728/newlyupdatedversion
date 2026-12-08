@@ -5,6 +5,21 @@ import dotenv from 'dotenv';
 let cachedDotEnv: { mtimeMs: number; values: Record<string, string> } | null = null;
 
 const SHARED_ENV_KEYS = [
+  'DB_HOST',
+  'DB_PORT',
+  'DB_USER',
+  'DB_PASSWORD',
+  'DB_PASS',
+  'DB_NAME',
+  'DB_DATABASE',
+  'MYSQL_HOST',
+  'MYSQL_PORT',
+  'MYSQL_USER',
+  'MYSQL_PASSWORD',
+  'MYSQL_ROOT_PASSWORD',
+  'MYSQL_DATABASE',
+  'MYSQL_DB',
+  'DATABASE_URL',
   'SMTP_HOST',
   'SMTP_PORT',
   'SMTP_SECURE',

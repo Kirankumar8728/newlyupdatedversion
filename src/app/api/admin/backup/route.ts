@@ -268,6 +268,7 @@ export async function POST(req: NextRequest) {
 
     if (mode === 'replace') {
       const res = replaceGroupsDatabase(incomingGroups);
+      await res.mysqlPromise;
       try {
         revalidatePath('/');
       } catch {}
@@ -281,6 +282,7 @@ export async function POST(req: NextRequest) {
       });
     } else {
       const res = mergeGroupsDatabase(incomingGroups);
+      await res.mysqlPromise;
       try {
         revalidatePath('/');
       } catch {}

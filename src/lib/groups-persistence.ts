@@ -2,31 +2,82 @@ import fs from 'fs';
 import path from 'path';
 import type { Group } from '../types';
 
-// Only default to /tmp on strictly read-only serverless runtimes (Vercel); on Hostinger/VPS production use persistent process.cwd()/.data
+// Only default to /tmp on strictly read-only serverless runtimes (Vercel); on Hostinger/VPS production use persistent process.cwd()/.data AND parent ../.grouplinks-data (which survives GitHub redeployments)
 const isServerless = process.env.VERCEL === '1';
 const CWD_DATA_DIR = path.join(process.cwd(), '.data');
+const PARENT_PERSISTENT_DIR_1 = path.resolve(process.cwd(), '..', '.grouplinks-data');
+const PARENT_PERSISTENT_DIR_2 = path.resolve(process.cwd(), '..', '..', '.grouplinks-data');
 const TMP_DATA_DIR = path.join('/tmp', '.data');
 const DATA_DIR = isServerless ? TMP_DATA_DIR : CWD_DATA_DIR;
 const GROUPS_FILE = path.join(DATA_DIR, 'nexus-groups.json');
 const REPORTS_FILE = path.join(DATA_DIR, 'nexus-reports.json');
 const KEYWORDS_FILE = path.join(DATA_DIR, 'nexus-keywords.json');
 
-function resolveGroupsReadFile(): string | null {
-  const cwdFile = path.join(CWD_DATA_DIR, 'nexus-groups.json');
-  const tmpFile = path.join(TMP_DATA_DIR, 'nexus-groups.json');
-  const cwdStat = fs.existsSync(cwdFile) ? fs.statSync(cwdFile) : null;
-  const tmpStat = fs.existsSync(tmpFile) ? fs.statSync(tmpFile) : null;
+function getPersistentCandidateFiles(): string[] {
+  const cwd = process.cwd();
+  return [
+    path.join(CWD_DATA_DIR, 'nexus-groups.json'),
+    path.join(PARENT_PERSISTENT_DIR_1, 'nexus-groups.json'),
+    path.join(PARENT_PERSISTENT_DIR_2, 'nexus-groups.json'),
+    path.resolve(cwd, '..', 'grouplinks.app', '.data', 'nexus-groups.json'),
+    path.resolve(cwd, '..', 'grouplinks.app', 'public_html', '.data', 'nexus-groups.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', '.data', 'nexus-groups.json'),
+    path.resolve(cwd, '..', '..', 'grouplinks.app', 'public_html', '.data', 'nexus-groups.json'),
+    path.resolve(cwd, '..', '..', '..', 'domains', 'grouplinks.app', 'public_html', '.data', 'nexus-groups.json'),
+    path.join(TMP_DATA_DIR, 'nexus-groups.json'),
+  ];
+}
 
-  if (cwdStat && tmpStat) {
-    // Prefer whichever file is larger or more recently written
-    if (tmpStat.size > cwdStat.size && tmpStat.mtimeMs >= cwdStat.mtimeMs) {
-      return tmpFile;
+function getBundledBackupCandidateFiles(): string[] {
+  const cwd = process.cwd();
+  const candidates: string[] = [
+    path.join(cwd, 'public', 'assets', 'aistudio', 'GroupLinks_Master_Backup_2026-11-28_1f5be63e.json'),
+  ];
+  try {
+    const aistudioDir = path.join(cwd, 'public', 'assets', 'aistudio');
+    if (fs.existsSync(aistudioDir)) {
+      const files = fs
+        .readdirSync(aistudioDir)
+        .filter((f) => f.endsWith('.json') && f.toLowerCase().includes('backup'));
+      for (const f of files) {
+        const full = path.join(aistudioDir, f);
+        if (!candidates.includes(full)) {
+          candidates.push(full);
+        }
+      }
     }
-    return cwdFile;
+  } catch {}
+  return candidates;
+}
+
+function resolveGroupsReadFile(): string | null {
+  const candidates = [
+    ...getPersistentCandidateFiles(),
+    ...getBundledBackupCandidateFiles(),
+  ];
+  let bestFile: string | null = null;
+  let bestSize = 0;
+  let bestMtime = 0;
+
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) {
+        const stat = fs.statSync(file);
+        if (stat.size > 100) {
+          // If the current bestFile is a tiny/reset file (< 100 KB, e.g. 1 group after a git reset) and this candidate has a full dataset (> 500 KB), always prefer the full dataset
+          const isCandidateMuchLarger = stat.size > bestSize * 2 && bestSize < 500_000;
+          const isComparableSizeAndNewer = stat.size >= bestSize * 0.7 && stat.mtimeMs > bestMtime;
+          if (!bestFile || isCandidateMuchLarger || isComparableSizeAndNewer) {
+            bestFile = file;
+            bestSize = stat.size;
+            bestMtime = stat.mtimeMs;
+          }
+        }
+      }
+    } catch {}
   }
-  if (cwdStat) return cwdFile;
-  if (tmpStat) return tmpFile;
-  return null;
+
+  return bestFile;
 }
 
 function ensureDataDir() {
@@ -73,27 +124,59 @@ export function getGroupsDiskMtime(): number {
 }
 
 /**
- * Loads persisted groups from disk cache.
+ * Loads persisted groups from disk cache (or auto-recovers from parent persistent folder / bundled master backup after a GitHub deployment).
  */
 export function loadGroupsFromDisk(): Group[] | null {
   try {
     ensureDataDir();
     const targetFile = resolveGroupsReadFile();
-    if (!targetFile) return null;
-    const stat = fs.statSync(targetFile);
-    if (cachedDiskGroups && cachedDiskGroups.mtime === stat.mtimeMs) {
-      return cachedDiskGroups.data;
+    if (targetFile) {
+      const stat = fs.statSync(targetFile);
+      if (cachedDiskGroups && cachedDiskGroups.mtime === stat.mtimeMs && cachedDiskGroups.data.length > 0) {
+        return cachedDiskGroups.data;
+      }
+      const raw = fs.readFileSync(targetFile, 'utf-8');
+      if (raw.trim()) {
+        const parsed = JSON.parse(raw);
+        const groupsArray = Array.isArray(parsed)
+          ? parsed
+          : parsed && Array.isArray(parsed.groups)
+          ? parsed.groups
+          : null;
+        if (Array.isArray(groupsArray) && groupsArray.length > 0) {
+          cachedDiskGroups = {
+            mtime: stat.mtimeMs,
+            data: groupsArray,
+          };
+          // If recovered from parent directory or bundled backup after a GitHub deployment wiped/reset process.cwd()/.data, mirror back to GROUPS_FILE and parent persistent folders automatically
+          if (targetFile !== GROUPS_FILE) {
+            saveGroupsToDiskSync(groupsArray);
+          }
+          return groupsArray;
+        }
+      }
     }
-    const raw = fs.readFileSync(targetFile, 'utf-8');
-    if (!raw.trim()) return null;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      cachedDiskGroups = {
-        mtime: stat.mtimeMs,
-        data: parsed,
-      };
-      return parsed;
+
+    // Fallback: If a GitHub deployment wiped .data and no parent mirror exists yet, bootstrap automatically from the bundled master backup in public/assets/aistudio/
+    for (const backupFile of getBundledBackupCandidateFiles()) {
+      try {
+        if (fs.existsSync(backupFile)) {
+          const raw = fs.readFileSync(backupFile, 'utf-8');
+          if (!raw.trim()) continue;
+          const parsed = JSON.parse(raw);
+          const groupsArray: Group[] | null = Array.isArray(parsed)
+            ? parsed
+            : parsed && Array.isArray(parsed.groups)
+            ? parsed.groups
+            : null;
+          if (Array.isArray(groupsArray) && groupsArray.length > 0) {
+            saveGroupsToDiskSync(groupsArray);
+            return groupsArray;
+          }
+        }
+      } catch {}
     }
+
     return null;
   } catch (err) {
     console.warn('[GROUPS PERSISTENCE] Notice reading groups from disk:', err);
@@ -102,7 +185,7 @@ export function loadGroupsFromDisk(): Group[] | null {
 }
 
 /**
- * Persists groups array to local storage synchronously (resilient to EROFS on Vercel).
+ * Persists groups array to local storage AND mirrors to parent directory outside Git checkout so GitHub pushes never wipe groups.
  */
 export function saveGroupsToDiskSync(groups: Group[]): boolean {
   try {
@@ -120,6 +203,18 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
         fs.writeFileSync(filePath, serialized, 'utf-8');
       } else {
         throw writeErr;
+      }
+    }
+
+    // Mirror to parent persistent directories outside the Git repo folder on Hostinger so future GitHub deployments never lose data
+    if (!isServerless && groups.length > 0) {
+      for (const parentDir of [PARENT_PERSISTENT_DIR_1, PARENT_PERSISTENT_DIR_2]) {
+        try {
+          if (!fs.existsSync(parentDir)) {
+            fs.mkdirSync(parentDir, { recursive: true });
+          }
+          fs.writeFileSync(path.join(parentDir, 'nexus-groups.json'), serialized, 'utf-8');
+        } catch {}
       }
     }
 
