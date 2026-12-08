@@ -32,9 +32,12 @@ export async function POST(req: NextRequest) {
       const otpResult = await createPasswordResetOtp(cleanEmail);
 
       if (!otpResult.success) {
+        const configMissing = Boolean(
+          otpResult.error && otpResult.error.toLowerCase().includes('not configured')
+        );
         return NextResponse.json(
           { success: false, error: (otpResult as any).error || 'Failed to dispatch reset code.' },
-          { status: 500 }
+          { status: configMissing ? 400 : 422 }
         );
       }
 

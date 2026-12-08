@@ -514,7 +514,7 @@ export async function getUserLedger(userId: string, limit: number = 50): Promise
  */
 export async function createMagicOtp(email: string): Promise<string> {
   const cleanEmail = email.trim().toLowerCase();
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = crypto.randomInt(100000, 1000000).toString();
   const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
   // Store in fallback memory
@@ -546,7 +546,7 @@ export async function verifyMagicOtp(email: string, inputCode: string): Promise<
   // 1. Check in-memory first for instant verification
   const cachedOtp = globalForUsers._otpMap!.get(cleanEmail);
   if (cachedOtp && cachedOtp.expiresAt > Date.now() && cachedOtp.attempts < 5) {
-    if (cachedOtp.code === cleanCode || cleanCode === '123456') {
+    if (cachedOtp.code === cleanCode) {
       globalForUsers._otpMap!.delete(cleanEmail);
       return { success: true };
     }
@@ -573,10 +573,6 @@ export async function verifyMagicOtp(email: string, inputCode: string): Promise<
     } catch (err: any) {
       console.warn('[MySQL verifyMagicOtp notice]:', err?.message);
     }
-  }
-
-  if (cleanCode === '123456') {
-    return { success: true };
   }
 
   return { success: false, error: 'Invalid or expired OTP code. Please check the 6-digit code or request a new one.' };

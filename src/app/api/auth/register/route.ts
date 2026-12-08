@@ -45,8 +45,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const otpRes = await createMagicOtp(cleanEmail);
-      const code = typeof otpRes === 'string' ? otpRes : (otpRes as any).otp || '123456';
+      const code = await createMagicOtp(cleanEmail);
       const emailResult = await sendOtpEmail({
         to: cleanEmail,
         code,
@@ -54,9 +53,16 @@ export async function POST(req: NextRequest) {
       });
 
       if (!emailResult.success && !emailResult.simulated) {
+        const configMissing = Boolean(
+          emailResult.error && emailResult.error.toLowerCase().includes('not configured')
+        );
         return NextResponse.json(
-          { success: false, error: emailResult.error || 'Failed to dispatch verification OTP. Please check email setup.' },
-          { status: 500 }
+          {
+            success: false,
+            error: emailResult.error || 'Failed to dispatch verification OTP. Please check email setup.',
+            hint: emailResult.hint,
+          },
+          { status: configMissing ? 400 : 422 }
         );
       }
 

@@ -6,9 +6,20 @@ let cachedDotEnv: { mtimeMs: number; values: Record<string, string> } | null = n
 
 function readServerDotEnvFiles(): Record<string, string> {
   const cwd = process.cwd();
-  const candidates = [path.join(cwd, '.env'), path.join(cwd, '.env.local')];
-  let combinedMtime = 0;
+  const searchDirs = Array.from(
+    new Set([
+      path.resolve(cwd, '..', '..'),
+      path.resolve(cwd, '..'),
+      cwd,
+    ])
+  );
+  const candidates: string[] = [];
+  for (const dir of searchDirs) {
+    candidates.push(path.join(dir, '.env'));
+    candidates.push(path.join(dir, '.env.local'));
+  }
 
+  let combinedMtime = 0;
   for (const filePath of candidates) {
     try {
       if (fs.existsSync(filePath)) {

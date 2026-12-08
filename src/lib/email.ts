@@ -208,7 +208,7 @@ function getSmtpConfig() {
   const pass = sanitizeKey(getServerEnv('SMTP_PASS') || getServerEnv('SMTP_PASSWORD') || getServerEnv('EMAIL_SERVER_PASSWORD'));
   
   let host = sanitizeKey(getServerEnv('SMTP_HOST') || getServerEnv('EMAIL_SERVER_HOST'));
-  if (!host && user && (user.includes('grouplinks.app') || user.includes('hostinger'))) {
+  if (!host && user && (user.includes('grouplinks.app') || user.includes('grouplink.app') || user.includes('hostinger'))) {
     host = 'smtp.hostinger.com';
   } else if (!host && pass) {
     host = 'smtp.hostinger.com';
@@ -505,31 +505,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
 
   const providerErrors: string[] = [];
 
-  // 1. Hostinger Mail REST API Engine (https://api.mail.hostinger.com)
-  const hostingerToken = sanitizeKey(getServerEnv('HOSTINGER_MAIL_API_TOKEN') || getServerEnv('HOSTINGER_API_KEY') || getServerEnv('HOSTINGER_API_TOKEN'));
-  const hostingerMailboxId = sanitizeKey(getServerEnv('HOSTINGER_MAILBOX_ID') || getServerEnv('HOSTINGER_MAILBOX_RESOURCE_ID'));
-
-  if (hostingerToken && hostingerMailboxId) {
-    console.log(`[Email - Hostinger] Dispatching OTP email to ${cleanTo} via Hostinger Mail API (${type})...`);
-    const hostingerResult = await sendViaHostingerMailApi({
-      to: cleanTo,
-      from: defaultFrom,
-      subject,
-      html,
-      text,
-      token: hostingerToken,
-      mailboxId: hostingerMailboxId,
-    });
-
-    if (hostingerResult.success) {
-      return hostingerResult;
-    }
-
-    if (hostingerResult.error) providerErrors.push(`Hostinger API: ${hostingerResult.error}`);
-    console.warn(`[Email - Hostinger Alert] Hostinger Mail API failed: ${hostingerResult.error}. Checking fallback channels...`);
-  }
-
-  // 2. Hostinger SMTP / Custom SMTP Transporter (with sender alignment & automatic 465 <-> 587 fallback)
+  // 1. Primary: Shared GroupLinks Domain SMTP (used for both grouplinks.app & adult.grouplinks.app)
   const smtpCfg = getSmtpConfig();
   if (smtpCfg) {
     const smtpFrom = resolveSmtpFromAddress(defaultFrom, smtpCfg.user);
@@ -564,6 +540,30 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<EmailDis
         providerErrors.push(`SMTP(${attemptCfg.host}:${attemptCfg.port}): ${msg}`);
       }
     }
+  }
+
+  // 2. Hostinger Mail REST API Engine (https://api.mail.hostinger.com)
+  const hostingerToken = sanitizeKey(getServerEnv('HOSTINGER_MAIL_API_TOKEN') || getServerEnv('HOSTINGER_API_KEY') || getServerEnv('HOSTINGER_API_TOKEN'));
+  const hostingerMailboxId = sanitizeKey(getServerEnv('HOSTINGER_MAILBOX_ID') || getServerEnv('HOSTINGER_MAILBOX_RESOURCE_ID'));
+
+  if (hostingerToken && hostingerMailboxId) {
+    console.log(`[Email - Hostinger] Dispatching OTP email to ${cleanTo} via Hostinger Mail API (${type})...`);
+    const hostingerResult = await sendViaHostingerMailApi({
+      to: cleanTo,
+      from: defaultFrom,
+      subject,
+      html,
+      text,
+      token: hostingerToken,
+      mailboxId: hostingerMailboxId,
+    });
+
+    if (hostingerResult.success) {
+      return hostingerResult;
+    }
+
+    if (hostingerResult.error) providerErrors.push(`Hostinger API: ${hostingerResult.error}`);
+    console.warn(`[Email - Hostinger Alert] Hostinger Mail API failed: ${hostingerResult.error}. Checking fallback channels...`);
   }
 
   const resendKey = sanitizeKey(getServerEnv('RESEND_API_KEY'));
@@ -834,9 +834,29 @@ IP: ${params.userIp || 'Hidden'}
 
   console.log(`[Feedback Email] Dispatching feedback for "${params.groupTitle || 'General'}" to admin (${maskEmail(adminEmail)})...`);
 
-  // 1. Try Hostinger Mail API if token configured
-  const hostingerToken = sanitizeKey(process.env.HOSTINGER_MAIL_API_TOKEN);
-  const hostingerMailbox = sanitizeKey(process.env.HOSTINGER_MAILBOX_ID);
+  // 1. Try shared GroupLinks SMTP first
+  const smtpCfg = getSmtpConfig();
+  if (smtpCfg) {
+    const smtpFrom = resolveSmtpFromAddress(defaultFrom, smtpCfg.user);
+    try {
+      const transporter = createSmtpTransporter(smtpCfg);
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: adminEmail,
+        subject,
+        text,
+        html,
+      });
+      console.log(`[Feedback Email - SMTP Success] Delivered to ${maskEmail(adminEmail)}: ${info.messageId}`);
+      return { success: true, messageId: info.messageId, provider: 'smtp' };
+    } catch (err: any) {
+      console.error('[Feedback Email - SMTP Failure]', err?.message);
+    }
+  }
+
+  // 2. Try Hostinger Mail API if token configured
+  const hostingerToken = sanitizeKey(getServerEnv('HOSTINGER_MAIL_API_TOKEN'));
+  const hostingerMailbox = sanitizeKey(getServerEnv('HOSTINGER_MAILBOX_ID'));
   if (hostingerToken && hostingerMailbox) {
     const result = await sendViaHostingerMailApi({
       to: adminEmail,
@@ -850,26 +870,8 @@ IP: ${params.userIp || 'Hidden'}
     if (result.success) return result;
   }
 
-  // 2. Try SMTP
-  const transporter = getSmtpTransporter();
-  if (transporter) {
-    try {
-      const info = await transporter.sendMail({
-        from: defaultFrom,
-        to: adminEmail,
-        subject,
-        text,
-        html,
-      });
-      console.log(`[Feedback Email - SMTP Success] Delivered to ${maskEmail(adminEmail)}: ${info.messageId}`);
-      return { success: true, messageId: info.messageId, provider: 'smtp' };
-    } catch (err: any) {
-      console.error('[Feedback Email - SMTP Failure]', err.message);
-    }
-  }
-
   // 3. Try Resend
-  const resendKey = sanitizeKey(process.env.RESEND_API_KEY);
+  const resendKey = sanitizeKey(getServerEnv('RESEND_API_KEY'));
   if (resendKey) {
     const result = await sendViaResend({
       to: adminEmail,
@@ -883,7 +885,7 @@ IP: ${params.userIp || 'Hidden'}
   }
 
   // 4. Try SendGrid
-  const sendgridKey = sanitizeKey(process.env.SENDGRID_API_KEY);
+  const sendgridKey = sanitizeKey(getServerEnv('SENDGRID_API_KEY'));
   if (sendgridKey) {
     const result = await sendViaSendGrid({
       to: adminEmail,

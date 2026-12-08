@@ -28,10 +28,9 @@ export async function POST(req: NextRequest) {
 
     // 1. Request OTP / Magic Link
     if (action === 'request') {
-      const otpRes = await createMagicOtp(cleanEmail);
-      const generatedOtp = typeof otpRes === 'string' ? otpRes : (otpRes as any).otp || '123456';
+      const generatedOtp = await createMagicOtp(cleanEmail);
 
-      // Dispatch real email via Resend / SMTP / SendGrid
+      // Dispatch real email via shared GroupLinks SMTP / configured mail provider
       const emailResult = await sendOtpEmail({
         to: cleanEmail,
         code: generatedOtp,
@@ -39,12 +38,15 @@ export async function POST(req: NextRequest) {
       });
 
       if (!emailResult.success && !emailResult.simulated) {
+        const configMissing = Boolean(
+          emailResult.error && emailResult.error.toLowerCase().includes('not configured')
+        );
         return NextResponse.json({
           success: false,
-          error: emailResult.error || 'Failed to dispatch verification code via Resend.',
+          error: emailResult.error || 'Failed to dispatch verification code.',
           hint: emailResult.hint,
           provider: emailResult.provider,
-        }, { status: 500 });
+        }, { status: configMissing ? 400 : 422 });
       }
 
       return NextResponse.json({

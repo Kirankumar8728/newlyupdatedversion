@@ -111,7 +111,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     }
   };
 
-  // Direct passwordless Email OTP Login via Resend API
+  // Direct passwordless Email OTP Login via configured server mail provider
   const handleDirectEmailOtpLogin = async () => {
     setIsSendingOtp(true);
     setLoginError(null);
@@ -548,7 +548,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                   className="w-full py-2.5 px-4 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/30 hover:bg-indigo-100/60 dark:hover:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-2"
                 >
                   <Mail className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  <span>{isSendingOtp ? 'Dispatching OTP via Resend...' : 'Sign In with Email OTP Code (via Resend)'}</span>
+                  <span>{isSendingOtp ? 'Dispatching Email OTP...' : 'Sign In with Email OTP Code'}</span>
                 </button>
               </form>
             </div>
@@ -775,7 +775,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     />
                   </div>
                   <p className="text-[11px] text-neutral-500 mt-1">
-                    A 6-digit password reset verification code will be dispatched to your inbox via Resend API.
+                    A 6-digit password reset verification code will be dispatched to your inbox via the configured server email provider.
                   </p>
                 </div>
 

@@ -763,7 +763,9 @@ export async function sendAdminLoginOtpServer(scope: AdminPortalScope = 'main'):
         error: configMissing
           ? 'Server email delivery is not configured for sending verification codes.'
           : 'Could not deliver the email verification code. Please check your server mail provider settings.',
-        message: '',
+        message: configMissing
+          ? 'Set SMTP_HOST, SMTP_USER, and SMTP_PASS (grouplinks.app domain SMTP) in your server environment settings or .env file.'
+          : emailResult.hint || '',
         provider: emailResult.provider,
       };
     }
