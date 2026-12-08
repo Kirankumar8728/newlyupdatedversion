@@ -2,12 +2,32 @@ import fs from 'fs';
 import path from 'path';
 import type { Group } from '../types';
 
-// Use /tmp on Vercel or serverless environments where process.cwd() is read-only (EROFS)
-const isServerless = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
-const DATA_DIR = isServerless ? path.join('/tmp', '.data') : path.join(process.cwd(), '.data');
+// Only default to /tmp on strictly read-only serverless runtimes (Vercel); on Hostinger/VPS production use persistent process.cwd()/.data
+const isServerless = process.env.VERCEL === '1';
+const CWD_DATA_DIR = path.join(process.cwd(), '.data');
+const TMP_DATA_DIR = path.join('/tmp', '.data');
+const DATA_DIR = isServerless ? TMP_DATA_DIR : CWD_DATA_DIR;
 const GROUPS_FILE = path.join(DATA_DIR, 'nexus-groups.json');
 const REPORTS_FILE = path.join(DATA_DIR, 'nexus-reports.json');
 const KEYWORDS_FILE = path.join(DATA_DIR, 'nexus-keywords.json');
+
+function resolveGroupsReadFile(): string | null {
+  const cwdFile = path.join(CWD_DATA_DIR, 'nexus-groups.json');
+  const tmpFile = path.join(TMP_DATA_DIR, 'nexus-groups.json');
+  const cwdStat = fs.existsSync(cwdFile) ? fs.statSync(cwdFile) : null;
+  const tmpStat = fs.existsSync(tmpFile) ? fs.statSync(tmpFile) : null;
+
+  if (cwdStat && tmpStat) {
+    // Prefer whichever file is larger or more recently written
+    if (tmpStat.size > cwdStat.size && tmpStat.mtimeMs >= cwdStat.mtimeMs) {
+      return tmpFile;
+    }
+    return cwdFile;
+  }
+  if (cwdStat) return cwdFile;
+  if (tmpStat) return tmpFile;
+  return null;
+}
 
 function ensureDataDir() {
   try {
@@ -17,8 +37,8 @@ function ensureDataDir() {
   } catch (err) {
     // Fallback to /tmp if process.cwd() is read-only
     try {
-      if (DATA_DIR !== path.join('/tmp', '.data')) {
-        fs.mkdirSync(path.join('/tmp', '.data'), { recursive: true });
+      if (DATA_DIR !== TMP_DATA_DIR) {
+        fs.mkdirSync(TMP_DATA_DIR, { recursive: true });
       }
     } catch {}
   }
@@ -44,8 +64,8 @@ let cachedDiskKeywords: {
  */
 export function getGroupsDiskMtime(): number {
   try {
-    const targetFile = fs.existsSync(GROUPS_FILE) ? GROUPS_FILE : path.join('/tmp', '.data', 'nexus-groups.json');
-    if (!fs.existsSync(targetFile)) return 0;
+    const targetFile = resolveGroupsReadFile();
+    if (!targetFile) return 0;
     return fs.statSync(targetFile).mtimeMs;
   } catch {
     return 0;
@@ -58,8 +78,8 @@ export function getGroupsDiskMtime(): number {
 export function loadGroupsFromDisk(): Group[] | null {
   try {
     ensureDataDir();
-    const targetFile = fs.existsSync(GROUPS_FILE) ? GROUPS_FILE : path.join('/tmp', '.data', 'nexus-groups.json');
-    if (!fs.existsSync(targetFile)) return null;
+    const targetFile = resolveGroupsReadFile();
+    if (!targetFile) return null;
     const stat = fs.statSync(targetFile);
     if (cachedDiskGroups && cachedDiskGroups.mtime === stat.mtimeMs) {
       return cachedDiskGroups.data;
@@ -88,15 +108,16 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
   try {
     ensureDataDir();
     if (!Array.isArray(groups)) return false;
-    
+
     let filePath = GROUPS_FILE;
+    const serialized = JSON.stringify(groups);
     try {
-      fs.writeFileSync(filePath, JSON.stringify(groups), 'utf-8');
+      fs.writeFileSync(filePath, serialized, 'utf-8');
     } catch (writeErr: any) {
       if (writeErr?.code === 'EROFS' || writeErr?.code === 'EACCES') {
-        filePath = path.join('/tmp', '.data', 'nexus-groups.json');
+        filePath = path.join(TMP_DATA_DIR, 'nexus-groups.json');
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
-        fs.writeFileSync(filePath, JSON.stringify(groups), 'utf-8');
+        fs.writeFileSync(filePath, serialized, 'utf-8');
       } else {
         throw writeErr;
       }

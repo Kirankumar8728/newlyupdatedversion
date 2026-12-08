@@ -1,6 +1,4 @@
 {
-  "/api/admin/auth/setup/route": "app/api/admin/auth/setup/route.js",
-  "/api/admin/auth/send-otp/route": "app/api/admin/auth/send-otp/route.js",
-  "/api/auth/register/route": "app/api/auth/register/route.js",
-  "/kiran8728/page": "app/kiran8728/page.js"
+  "/api/vitals/route": "app/api/vitals/route.js",
+  "/page": "app/page.js"
 }

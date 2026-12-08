@@ -38,7 +38,7 @@ import {
   DEFAULT_RESTRICTED_KEYWORDS 
 } from '@/src/utils/moderation';
 import { generateFallbackImage } from '@/src/lib/local-image-processor';
-import { getPool, queryRows, executeDml } from '@/src/lib/db';
+import { getPool, queryRows, executeDml, ensureDatabaseSchema } from '@/src/lib/db';
 import {
   loadReportsFromDisk,
   saveReportsToDisk,
@@ -561,12 +561,14 @@ export function replaceGroupsDatabase(newGroups: Group[]): { success: boolean; t
     0
   );
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+  saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
 
   // Execute raw MySQL truncate and batch insert via src/lib/db.ts
   const pool = getPool();
   if (pool && sanitized.length > 0) {
     (async () => {
       try {
+        await ensureDatabaseSchema(pool);
         await pool.query('DELETE FROM groups_dir');
         const CHUNK_SIZE = 50;
         for (let i = 0; i < sanitized.length; i += CHUNK_SIZE) {
@@ -681,12 +683,14 @@ export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; add
   );
 
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+  saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
 
   // Execute raw MySQL batch insert via src/lib/db.ts
   const pool = getPool();
   if (pool && newGroups.length > 0) {
     (async () => {
       try {
+        await ensureDatabaseSchema(pool);
         const CHUNK_SIZE = 50;
         for (let i = 0; i < newGroups.length; i += CHUNK_SIZE) {
           const chunk = newGroups.slice(i, i + CHUNK_SIZE);

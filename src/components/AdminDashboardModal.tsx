@@ -2073,7 +2073,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     reader.readAsText(file);
   };
 
-  // Execute Restore Operation
+  // Execute Restore Operation (Chunked in 500-group batches to avoid 10MB HTTP body truncation)
   const handleExecuteRestore = async () => {
     if (!backupPreview || !backupPreview.rawPayload) return;
 
@@ -2083,30 +2083,79 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
     try {
       const payload = backupPreview.rawPayload;
-      const incomingGroups = Array.isArray(payload) ? payload : (Array.isArray(payload.groups) ? payload.groups : []);
-      const incomingBlogPosts = Array.isArray(payload.blogPosts)
+      const incomingGroups: Group[] = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload.groups)
+        ? payload.groups
+        : [];
+      const incomingBlogPosts: any[] = Array.isArray(payload.blogPosts)
         ? payload.blogPosts
         : Array.isArray(payload.posts)
         ? payload.posts
         : [];
-      const restrictedKeywords = Array.isArray(payload.restrictedKeywords) ? payload.restrictedKeywords : [];
+      const restrictedKeywords: string[] = Array.isArray(payload.restrictedKeywords)
+        ? payload.restrictedKeywords
+        : [];
 
-      // 1. Send Groups, Blog Posts, and restricted keywords to Server
-      const res = await fetch('/api/admin/backup', {
-        method: 'POST',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify({
-          groups: incomingGroups,
-          blogPosts: incomingBlogPosts,
-          restrictedKeywords,
-          mode: restoreMode,
-        }),
-      });
-      const parsed = await safeParseApiResponse(res);
-      const data = parsed.data;
+      const BATCH_SIZE = 500;
+      const totalBatches = Math.max(1, Math.ceil(incomingGroups.length / BATCH_SIZE));
 
-      if (!parsed.ok || !data?.success) {
-        throw new Error(parsed.error || data?.error || 'Server failed to process backup restore.');
+      let totalAdded = 0;
+      let totalUpdated = 0;
+      let finalTotal = 0;
+      let finalComments = 0;
+      let blogRestoredSummary: { created: number; updated: number; skipped: number } | null = null;
+
+      for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
+        const start = batchIdx * BATCH_SIZE;
+        const groupChunk = incomingGroups.slice(start, start + BATCH_SIZE);
+        const isFirstBatch = batchIdx === 0;
+        const batchMode: 'merge' | 'replace' = isFirstBatch ? restoreMode : 'merge';
+
+        if (totalBatches > 1) {
+          setBackupNotice(
+            `Uploading & restoring batch ${batchIdx + 1} of ${totalBatches} (${Math.min(start + groupChunk.length, incomingGroups.length).toLocaleString()} / ${incomingGroups.length.toLocaleString()} groups)...`
+          );
+        }
+
+        const res = await fetch('/api/admin/backup', {
+          method: 'POST',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify({
+            groups: groupChunk,
+            blogPosts: isFirstBatch ? incomingBlogPosts : [],
+            restrictedKeywords: isFirstBatch ? restrictedKeywords : [],
+            customScripts: isFirstBatch && payload.customScripts ? payload.customScripts : undefined,
+            adsTxt: isFirstBatch && typeof payload.adsTxt === 'string' ? payload.adsTxt : undefined,
+            mode: batchMode,
+            batchIndex: batchIdx,
+            totalBatches,
+          }),
+        });
+        const parsed = await safeParseApiResponse(res);
+        const data = parsed.data;
+
+        if (!parsed.ok || !data?.success) {
+          throw new Error(
+            parsed.error ||
+              data?.error ||
+              `Server failed to process backup restore on batch ${batchIdx + 1}/${totalBatches}.`
+          );
+        }
+
+        if (batchMode === 'replace') {
+          totalAdded += Number(data.total || groupChunk.length);
+        } else {
+          totalAdded += Number(data.added || 0);
+          totalUpdated += Number(data.updated || 0);
+        }
+        finalTotal = Number(data.total || finalTotal);
+        if (typeof data.totalComments === 'number') {
+          finalComments = data.totalComments;
+        }
+        if (data.blogRestored) {
+          blogRestoredSummary = data.blogRestored;
+        }
       }
 
       // 2. Restore Client Settings if available in payload
@@ -2128,13 +2177,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         saveCustomScriptsConfig(payload.customScripts);
       }
 
-      const commentsRestored = typeof data.totalComments === 'number' ? data.totalComments : backupPreview.totalCommentsCount;
-      const blogSummary = data.blogRestored
-        ? ` & ${data.blogRestored.created} added / ${data.blogRestored.updated} updated blog posts`
+      const commentsRestored = finalComments || backupPreview.totalCommentsCount;
+      const blogSummary = blogRestoredSummary
+        ? ` & ${blogRestoredSummary.created} added / ${blogRestoredSummary.updated} updated blog posts`
         : '';
-      const msg = data.mode === 'replace'
-        ? `Database replaced successfully! Total ${data.total} groups, ${commentsRestored} comments${blogSummary} restored.`
-        : `Backup merged successfully! ${data.added} new groups added, ${data.updated} updated (${data.total} total groups, ${commentsRestored} comments${blogSummary}).`;
+      const msg =
+        restoreMode === 'replace'
+          ? `Database replaced successfully! Total ${finalTotal.toLocaleString()} groups, ${commentsRestored} comments${blogSummary} restored.`
+          : `Backup merged successfully! ${totalAdded.toLocaleString()} new groups added, ${totalUpdated.toLocaleString()} updated (${finalTotal.toLocaleString()} total groups, ${commentsRestored} comments${blogSummary}).`;
 
       setBackupNotice(msg);
       setBackupPreview(null);

@@ -193,7 +193,18 @@ export async function POST(req: NextRequest) {
         }
       }
     } else {
-      body = await req.json();
+      const rawText = await req.text();
+      try {
+        body = JSON.parse(rawText);
+      } catch (parseErr: any) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Backup payload was truncated in transit (${Math.round(rawText.length / 1024)} KB received). Please refresh the admin panel so chunked backup upload is used.`,
+          },
+          { status: 413 }
+        );
+      }
       mode = body.mode === 'replace' ? 'replace' : 'merge';
     }
 
@@ -202,6 +213,8 @@ export async function POST(req: NextRequest) {
       incomingGroups = body;
     } else if (body && Array.isArray(body.groups)) {
       incomingGroups = body.groups;
+    } else if (body && Array.isArray(body.blogPosts)) {
+      incomingGroups = [];
     } else {
       return NextResponse.json(
         { success: false, error: 'Invalid backup file format. Expected a "groups" array or an array of groups.' },
@@ -253,137 +266,24 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const pool = getPool();
-
     if (mode === 'replace') {
-      let totalInserted = 0;
-      if (pool && incomingGroups.length > 0) {
-        try {
-          await pool.query('DELETE FROM groups_dir');
-          const CHUNK_SIZE = 50;
-          for (let i = 0; i < incomingGroups.length; i += CHUNK_SIZE) {
-            const chunk = incomingGroups.slice(i, i + CHUNK_SIZE);
-            const placeholders: string[] = [];
-            const values: any[] = [];
-            for (const g of chunk) {
-              placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-              const id = g.id || `grp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-              const slug = g.slug || generateSlug(g.title || id);
-              const nowIso = new Date().toISOString();
-              values.push(
-                id,
-                slug,
-                g.title || 'Untitled Community',
-                g.description || '',
-                g.url || '#',
-                (g.platform || 'whatsapp').toLowerCase(),
-                g.category || 'General',
-                g.language || 'English',
-                g.region || 'Global',
-                JSON.stringify(Array.isArray(g.customTags) ? g.customTags : []),
-                g.imageUrl || '',
-                Number(g.memberCount) || 0,
-                g.verified ? 1 : 0,
-                g.isNsfw ? 1 : 0,
-                g.status || 'approved',
-                g.isActive !== false ? 1 : 0,
-                Number(g.safetyScore) || 95,
-                Number(g.growthRate) || 12,
-                Number(g.clicks) || 0,
-                Number(g.upvotes) || 0,
-                Number(g.bookmarks) || 0,
-                g.createdAt || nowIso,
-                g.publishedAt || nowIso,
-                nowIso,
-                JSON.stringify(Array.isArray(g.comments) ? g.comments : [])
-              );
-            }
-            const batchSql = `
-              INSERT IGNORE INTO groups_dir (
-                id, slug, title, description, url, platform, category,
-                language, region, customTags, imageUrl, memberCount,
-                verified, isNsfw, status, isActive, safetyScore,
-                growthRate, clicks, upvotes, bookmarks, createdAt,
-                publishedAt, updatedAt, comments
-              ) VALUES ${placeholders.join(', ')}
-            `;
-            await pool.query(batchSql, values);
-            totalInserted += chunk.length;
-          }
-        } catch (err: any) {
-          console.warn('[MySQL backup restore notice]:', err?.message);
-        }
-      }
-
       const res = replaceGroupsDatabase(incomingGroups);
+      try {
+        revalidatePath('/');
+      } catch {}
       return NextResponse.json({
         success: true,
         mode: 'replace',
-        total: totalInserted > 0 ? totalInserted : res.total,
+        total: res.total,
         totalComments: res.totalComments,
         blogRestored,
-        message: `Database replaced successfully: ${totalInserted > 0 ? totalInserted : res.total} groups restored${blogRestored ? ` (+ ${blogRestored.created} created, ${blogRestored.updated} updated blog posts)` : ''}.`,
+        message: `Database replaced successfully: ${res.total} groups restored${blogRestored ? ` (+ ${blogRestored.created} created, ${blogRestored.updated} updated blog posts)` : ''}.`,
       });
     } else {
-      let totalInserted = 0;
-      if (pool && incomingGroups.length > 0) {
-        try {
-          const CHUNK_SIZE = 50;
-          for (let i = 0; i < incomingGroups.length; i += CHUNK_SIZE) {
-            const chunk = incomingGroups.slice(i, i + CHUNK_SIZE);
-            const placeholders: string[] = [];
-            const values: any[] = [];
-            for (const g of chunk) {
-              placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-              const id = g.id || `grp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-              const slug = g.slug || generateSlug(g.title || id);
-              const nowIso = new Date().toISOString();
-              values.push(
-                id,
-                slug,
-                g.title || 'Untitled Community',
-                g.description || '',
-                g.url || '#',
-                (g.platform || 'whatsapp').toLowerCase(),
-                g.category || 'General',
-                g.language || 'English',
-                g.region || 'Global',
-                JSON.stringify(Array.isArray(g.customTags) ? g.customTags : []),
-                g.imageUrl || '',
-                Number(g.memberCount) || 0,
-                g.verified ? 1 : 0,
-                g.isNsfw ? 1 : 0,
-                g.status || 'approved',
-                g.isActive !== false ? 1 : 0,
-                Number(g.safetyScore) || 95,
-                Number(g.growthRate) || 12,
-                Number(g.clicks) || 0,
-                Number(g.upvotes) || 0,
-                Number(g.bookmarks) || 0,
-                g.createdAt || nowIso,
-                g.publishedAt || nowIso,
-                nowIso,
-                JSON.stringify(Array.isArray(g.comments) ? g.comments : [])
-              );
-            }
-            const batchSql = `
-              INSERT IGNORE INTO groups_dir (
-                id, slug, title, description, url, platform, category,
-                language, region, customTags, imageUrl, memberCount,
-                verified, isNsfw, status, isActive, safetyScore,
-                growthRate, clicks, upvotes, bookmarks, createdAt,
-                publishedAt, updatedAt, comments
-              ) VALUES ${placeholders.join(', ')}
-            `;
-            await pool.query(batchSql, values);
-            totalInserted += chunk.length;
-          }
-        } catch (err: any) {
-          console.warn('[MySQL backup merge notice]:', err?.message);
-        }
-      }
-
       const res = mergeGroupsDatabase(incomingGroups);
+      try {
+        revalidatePath('/');
+      } catch {}
       return NextResponse.json({
         success: true,
         mode: 'merge',
@@ -397,6 +297,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (error: any) {
     console.error('[Backup POST error]:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Failed to process backup restore.' }, { status: 500 });
   }
 }

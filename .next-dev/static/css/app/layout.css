@@ -452,6 +452,9 @@
   .pointer-events-none {
     pointer-events: none;
   }
+  .invisible {
+    visibility: hidden;
+  }
   .visible {
     visibility: visible;
   }
@@ -884,6 +887,10 @@
     width: var(--spacing);
     height: var(--spacing);
   }
+  .size-35 {
+    width: calc(var(--spacing) * 35);
+    height: calc(var(--spacing) * 35);
+  }
   .h-1\.5 {
     height: calc(var(--spacing) * 1.5);
   }
@@ -1252,6 +1259,12 @@
   }
   .shrink-0 {
     flex-shrink: 0;
+  }
+  .grow {
+    flex-grow: 1;
+  }
+  .grow\! {
+    flex-grow: 1 !important;
   }
   .border-collapse {
     border-collapse: collapse;
