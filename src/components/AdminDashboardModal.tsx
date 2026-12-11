@@ -811,7 +811,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     if (!group || !group.id) return;
     const currentImg = group.imageUrl || '';
     const newUrl = prompt(
-      `Enter new image URL or base64 data for "${group.title}".\nIt will be resized to 150x150 WebP and uploaded to Cloudflare R2 (cdn.grouplinks.app):`,
+      `Enter new image URL or base64 data for "${group.title}".\nIt will be resized to WebP and saved to cdn.grouplinks.app:`,
       currentImg.includes('cdn.grouplinks.app') ? currentImg : ''
     );
     if (!newUrl || !newUrl.trim() || newUrl.trim() === currentImg) return;
@@ -838,7 +838,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       if (data.updatedGroup) {
         setAdminGroups(prev => prev.map(item => item.id === group.id ? data.updatedGroup : item));
         await onUpdateGroup(data.updatedGroup);
-        alert(`✅ Group image updated & uploaded to Cloudflare R2 for "${group.title}"!`);
+        alert(`✅ Group image updated & saved to cdn.grouplinks.app for "${group.title}"!`);
       }
     } catch (err: any) {
       alert(`Error updating image: ${err.message || 'Network error'}`);
@@ -934,7 +934,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       title: `Restoring Images for ${total} Selected Group(s)`,
       current: 0,
       total,
-      statusText: 'Checking cdn.grouplinks.app & R2 bucket...',
+      statusText: 'Checking cdn.grouplinks.app storage...',
       color: 'emerald',
     });
 
@@ -990,7 +990,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   // Recheck & Restore ALL Group Images across the directory in safe paginated batches
   const handleRestoreAllGroupImages = async () => {
     if (isRestoringAllImages) return;
-    if (!confirm('Recheck and restore all group images?\n\n• Groups whose images load well from cdn.grouplinks.app will be kept as OK.\n• Missing/overwritten images will be restored from Cloudflare R2 or live invite source if available.\n• Unavailable images will use clean category fallback images.')) {
+    if (!confirm('Recheck and restore all group images?\n\n• Groups whose images load well from cdn.grouplinks.app will be kept as OK.\n• Missing/overwritten images will be restored from cdn.grouplinks.app storage or live invite source if available.\n• Unavailable images will use clean category fallback images.')) {
       return;
     }
 
@@ -1007,7 +1007,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       title: 'Restore All Group Images (Rechecking cdn.grouplinks.app)',
       current: 0,
       total: totalGroups,
-      statusText: 'Scanning Cloudflare R2 & verifying group image URLs...',
+      statusText: 'Scanning cdn.grouplinks.app storage & verifying group image URLs...',
       color: 'indigo',
     });
 
@@ -3285,7 +3285,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   type="button"
                   onClick={handleRestoreAllGroupImages}
                   disabled={isRestoringAllImages}
-                  title="Recheck all group images against cdn.grouplinks.app (keep working CDN images, restore from R2/live if available, or apply fallback)"
+                  title="Recheck all group images against cdn.grouplinks.app (keep working CDN images, restore from CDN storage/live if available, or apply fallback)"
                   className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-4 h-4 text-emerald-600 dark:text-emerald-400 ${isRestoringAllImages ? 'animate-spin' : ''}`} />
@@ -3547,7 +3547,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     type="button"
                     onClick={handleRestoreSelectedGroupImages}
                     disabled={isRestoringAllImages || isBulkUpdating || isDeletingBulk}
-                    title="Recheck cdn.grouplinks.app / R2 for selected groups or apply fallback"
+                    title="Recheck cdn.grouplinks.app storage for selected groups or apply fallback"
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRestoringAllImages ? 'animate-spin' : ''}`} />
@@ -3786,7 +3786,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                                   type="button"
                                   onClick={() => handleRestoreSingleGroupImage(g)}
                                   disabled={restoringGroupId === g.id || isRestoringAllImages}
-                                  title="Restore Image (Recheck cdn.grouplinks.app / R2 or use fallback)"
+                                  title="Restore Image (Recheck cdn.grouplinks.app storage or use fallback)"
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                 >
                                   <RefreshCw className={`w-3 h-3 ${restoringGroupId === g.id ? 'animate-spin' : ''}`} />
@@ -3795,7 +3795,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleChangeGroupImage(g)}
-                                  title="Change Image (Upload to Cloudflare R2 / cdn.grouplinks.app)"
+                                  title="Change Image (Save to cdn.grouplinks.app)"
                                   className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 border border-teal-200 dark:border-teal-800 transition-colors cursor-pointer"
                                 >
                                   <ImageIcon className="w-3.5 h-3.5" />

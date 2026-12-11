@@ -5,6 +5,9 @@ import dotenv from 'dotenv';
 let cachedDotEnv: { mtimeMs: number; values: Record<string, string> } | null = null;
 
 const SHARED_ENV_KEYS = [
+  'CDN_PUBLIC_DOMAIN',
+  'NEXT_PUBLIC_CDN_DOMAIN',
+  'CDN_STORAGE_DIR',
   'DB_HOST',
   'DB_PORT',
   'DB_USER',

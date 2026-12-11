@@ -211,30 +211,30 @@ export async function restoreSingleGroupImage(
     }
   }
 
-  // 3. Look up existing image in Cloudflare R2 by title/platform/slug/id
-  const r2Candidates = [group.id, group.slug].filter(Boolean) as string[];
-  for (const idOrSlug of Array.from(new Set(r2Candidates))) {
-    const foundR2Url = await findExistingR2UrlForGroup(
+  // 3. Look up existing image on cdn.grouplinks.app by title/platform/slug/id
+  const cdnCandidates = [group.id, group.slug].filter(Boolean) as string[];
+  for (const idOrSlug of Array.from(new Set(cdnCandidates))) {
+    const foundCdnUrl = await findExistingR2UrlForGroup(
       group.platform || 'whatsapp',
       group.title || 'group',
       idOrSlug,
       options.r2Index
     );
-    if (foundR2Url) {
+    if (foundCdnUrl) {
       const nextBanner = isCdnUrl(currentBanner) && (await verifyImageUrlLoads(currentBanner, 3000))
         ? currentBanner
-        : foundR2Url;
-      const updatedGroup = await commitImageUpdates(group, foundR2Url, nextBanner);
+        : foundCdnUrl;
+      const updatedGroup = await commitImageUpdates(group, foundCdnUrl, nextBanner);
       return {
         groupId: group.id,
         title: group.title,
         outcome: 'restored_r2',
-        imageUrl: foundR2Url,
+        imageUrl: foundCdnUrl,
         bannerUrl: nextBanner,
         updated: true,
-        source: 'r2_lookup',
-        message: 'Found and verified existing image in Cloudflare R2 (cdn.grouplinks.app).',
-        updatedGroup: updatedGroup || { ...group, imageUrl: foundR2Url, bannerUrl: nextBanner },
+        source: 'cdn_lookup',
+        message: 'Found and verified existing image on cdn.grouplinks.app.',
+        updatedGroup: updatedGroup || { ...group, imageUrl: foundCdnUrl, bannerUrl: nextBanner },
       };
     }
   }

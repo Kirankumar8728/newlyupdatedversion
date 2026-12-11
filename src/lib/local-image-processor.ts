@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { computeImageHash, isKnownAdultImageHash } from './image-hash-db';
-import { uploadToR2 } from './r2';
+import { uploadToCdn } from './r2';
 import { isSafeExternalHttpUrl } from './security';
 
 export interface ProcessedImageResult {
@@ -136,14 +136,14 @@ export async function processAndStoreImageLocally(
         .toBuffer();
     }
 
-    // Upload to Cloudflare R2
+    // Save directly to cdn.grouplinks.app subdomain persistent storage
     const cleanPlatform = sanitizeTitle(platform || 'other');
     const cleanTitle = sanitizeTitle(groupTitle || 'group');
     const shortHash = imageHash ? imageHash.substring(0, 8) : crypto.randomBytes(4).toString('hex');
     const fileName = `${cleanTitle}-${shortHash}.webp`;
     const key = `image/${cleanPlatform}/upload/${fileName}`;
     
-    const publicUrl = await uploadToR2(key, resizedWebpBuffer);
+    const publicUrl = await uploadToCdn(key, resizedWebpBuffer);
 
     return {
       success: true,
@@ -172,7 +172,7 @@ export async function generateFallbackImage(platform: string, groupTitle: string
   
   const webpBuffer = await sharp(Buffer.from(svg)).webp().toBuffer();
   const key = `images/${cleanPlatform}/${cleanTitle}/image1.webp`;
-  const publicUrl = await uploadToR2(key, webpBuffer);
+  const publicUrl = await uploadToCdn(key, webpBuffer);
   
   return {
     success: true,

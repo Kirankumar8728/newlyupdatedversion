@@ -79,6 +79,33 @@ export function middleware(req: NextRequest) {
 
   const isApiRoute = pathname.startsWith('/api/');
 
+  // 0. Dedicated CDN Subdomain Routing (cdn.grouplinks.app -> /api/cdn/[...path])
+  const isCdnSubdomain =
+    hostHeader.startsWith('cdn.') || hostHeader.includes('cdn.grouplinks.app');
+
+  if (isCdnSubdomain && !isApiRoute && (method === 'GET' || method === 'HEAD')) {
+    if (pathname === '/' || pathname === '') {
+      return new NextResponse('GroupLinks CDN (cdn.grouplinks.app) Active', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+    const cdnUrl = req.nextUrl.clone();
+    cdnUrl.pathname = `/api/cdn${pathname.startsWith('/') ? pathname : `/${pathname}`}`;
+    const cdnRes = NextResponse.rewrite(cdnUrl, {
+      request: {
+        headers: requestHeaders,
+      },
+    });
+    cdnRes.headers.set('X-Content-Type-Options', 'nosniff');
+    cdnRes.headers.set('Access-Control-Allow-Origin', '*');
+    return cdnRes;
+  }
+
   // 1. Subdomain Isolation Logic (never rewrite API routes to HTML pages)
   if (isAdultSubdomain) {
     // Root `/` on adult.grouplinks.app serves adult group listings directly

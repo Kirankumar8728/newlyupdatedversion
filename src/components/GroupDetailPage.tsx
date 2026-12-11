@@ -233,7 +233,7 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
     if (!group || !group.id) return;
     const currentImg = group.imageUrl || '';
     const newUrl = prompt(
-      `Enter new image URL or base64 data for "${group.title}".\nIt will be resized to 150x150 WebP and uploaded to Cloudflare R2 (cdn.grouplinks.app):`,
+      `Enter new image URL or base64 data for "${group.title}".\nIt will be resized to WebP and saved to cdn.grouplinks.app:`,
       currentImg.includes('cdn.grouplinks.app') ? currentImg : ''
     );
     if (!newUrl || !newUrl.trim() || newUrl.trim() === currentImg) return;

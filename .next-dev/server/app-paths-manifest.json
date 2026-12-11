@@ -1,3 +1,3 @@
 {
-  "/api/groups/route": "app/api/groups/route.js"
+  "/api/cdn/[...path]/route": "app/api/cdn/[...path]/route.js"
 }

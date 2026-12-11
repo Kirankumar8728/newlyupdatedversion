@@ -550,7 +550,7 @@ export const AdminBlogManager: React.FC = () => {
         }
         showNotice(
           'success',
-          `Cover image optimized & uploaded (${uploaded.storage === 'r2' ? 'cdn.grouplinks.app' : 'local storage'}).`
+          `Cover image optimized & uploaded (${uploaded.storage === 'cdn' || uploaded.storage === 'r2' ? 'cdn.grouplinks.app' : 'local storage'}).`
         );
       }
     } catch (err: any) {

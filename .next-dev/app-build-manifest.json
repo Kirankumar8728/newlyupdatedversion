@@ -1,9 +1,9 @@
 {
   "pages": {
-    "/api/groups/route": [
+    "/api/cdn/[...path]/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/groups/route.js"
+      "static/chunks/app/api/cdn/[...path]/route.js"
     ]
   }
 }

@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { requireAdmin } from '@/src/lib/admin-auth';
-import { uploadToR2, isR2CredentialsConfigured } from '@/src/lib/r2';
+import { uploadToCdn } from '@/src/lib/r2';
 import { normalizeBlogSlug } from '@/src/lib/blog-seo';
 
 export const dynamic = 'force-dynamic';
@@ -133,20 +133,18 @@ export async function POST(req: NextRequest) {
     const hash8 = crypto.createHash('sha256').update(webpBuffer).digest('hex').slice(0, 8);
     const cleanName = (normalizeBlogSlug(nameHint) || 'article').slice(0, 50);
     const filename = `${cleanName}-${hash8}.webp`;
-    const r2Key = `blog/images/${filename}`;
+    const cdnKey = `blog/images/${filename}`;
 
-    if (isR2CredentialsConfigured()) {
-      try {
-        const cdnUrl = await uploadToR2(r2Key, webpBuffer);
-        return NextResponse.json({
-          success: true,
-          url: cdnUrl,
-          storage: 'r2',
-          sizeBytes: webpBuffer.length,
-        });
-      } catch (r2Err) {
-        console.warn('[Blog Image Upload] R2 upload failed, falling back to local public/blog-uploads:', r2Err);
-      }
+    try {
+      const cdnUrl = await uploadToCdn(cdnKey, webpBuffer);
+      return NextResponse.json({
+        success: true,
+        url: cdnUrl,
+        storage: 'cdn',
+        sizeBytes: webpBuffer.length,
+      });
+    } catch (cdnErr) {
+      console.warn('[Blog Image Upload] CDN storage write failed, falling back to local public/blog-uploads:', cdnErr);
     }
 
     const localDir = path.join(process.cwd(), 'public', 'blog-uploads');
