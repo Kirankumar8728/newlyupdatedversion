@@ -56,8 +56,12 @@ import {
   sanitizeGroupUpdatesWithProtection
 } from './metadata-validator';
 
-// Fast O(1) in-memory index for single group lookups by ID and Slug
-const groupsLookupIndex = new Map<string, Group>();
+// Fast O(1) in-memory index for single group lookups by ID and Slug (shared across route bundles via globalThis)
+const globalStoreCache = globalThis as unknown as {
+  __glGroupsLookupIndex?: Map<string, Group>;
+};
+const groupsLookupIndex: Map<string, Group> =
+  globalStoreCache.__glGroupsLookupIndex || (globalStoreCache.__glGroupsLookupIndex = new Map<string, Group>());
 let statsCache: { data: any; timestamp: number } | null = null;
 
 /**

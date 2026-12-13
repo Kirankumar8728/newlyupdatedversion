@@ -1,15 +1,14 @@
 /**
- * Cache control headers tailored for high-performance Next.js + CDN / Hostinger / Cloudflare deployments.
+ * Cache control headers tailored for high-performance Next.js + Hostinger / LiteSpeed / Nginx deployments.
  * Ensures real-time mutations (upvotes, clicks, submissions, rankings) bypass edge and browser caches,
  * while allowing static assets to be cached efficiently.
  */
 
-// Headers for real-time endpoints that should NEVER be cached by any CDN or browser
+// Headers for real-time endpoints that should NEVER be cached by any proxy or browser
 export const REALTIME_NO_CACHE_HEADERS: Record<string, string> = {
   'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0, s-maxage=0',
   'CDN-Cache-Control': 'no-store',
   'Surrogate-Control': 'no-store',
-  'Cloudflare-CDN-Cache-Control': 'no-store',
   'X-Accel-Expires': '0',
   'Pragma': 'no-cache',
   'Expires': '0',

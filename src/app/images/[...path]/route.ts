@@ -9,6 +9,11 @@ import { getGroupsDatabase } from '@/src/lib/groups-store';
 
 export const dynamic = 'force-dynamic';
 
+try {
+  sharp.cache(false);
+  sharp.concurrency(1);
+} catch {}
+
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   switch (ext) {

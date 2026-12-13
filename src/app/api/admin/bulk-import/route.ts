@@ -353,11 +353,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Instant Next.js Data Cache invalidation
+    // Instant Next.js Data Cache invalidation & search engine indexing notification
     try {
       revalidateTag('groups');
       revalidatePath('/', 'layout');
     } catch {}
+
+    if (validGroupPayloads.length > 0) {
+      import('@/src/lib/instant-indexing')
+        .then(({ notifySearchEnginesBatch }) => notifySearchEnginesBatch(validGroupPayloads))
+        .catch(() => {});
+    }
 
     return NextResponse.json({
       success: true,

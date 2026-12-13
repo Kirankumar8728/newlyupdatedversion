@@ -10,6 +10,11 @@ import { normalizeBlogSlug } from '@/src/lib/blog-seo';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+try {
+  sharp.cache(false);
+  sharp.concurrency(1);
+} catch {}
+
 function isPrivateOrDisallowedUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);

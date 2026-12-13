@@ -1867,7 +1867,14 @@ export function optimizeImageUrl(
     return getCategoryFallbackImage(category, isBanner, title);
   }
   const trimmed = sanitizeImageUrl(url);
-  if (!trimmed || trimmed.includes('unsplash.com')) {
+  const lower = trimmed.toLowerCase();
+  if (
+    !trimmed ||
+    lower.includes('unsplash.com') ||
+    lower.includes('.r2.dev') ||
+    lower.includes('r2.cloudflarestorage.com') ||
+    lower.includes('images.weserv.nl')
+  ) {
     return getCategoryFallbackImage(category, isBanner, title);
   }
 
@@ -1876,7 +1883,7 @@ export function optimizeImageUrl(
 
 /**
  * Multi-stage resilient image error handler:
- * 1. Tries /api/avatar/[id] (which checks Cloudflare R2, re-scrapes fresh platform icon, and auto-heals DB)
+ * 1. Tries /api/avatar/[id] (serves directly from cdn.grouplinks.app disk or refreshes live platform icon)
  * 2. Falls back to instant 0ms category SVG
  * 3. Falls back to deterministic initials SVG
  */
@@ -1886,6 +1893,7 @@ export function handleGroupImageError(
   isBanner: boolean = false
 ): void {
   const target = e.currentTarget;
+  if (!target) return;
   const currentSrc = target.getAttribute('src') || '';
   const stage = target.dataset.fallbackStage || '';
 

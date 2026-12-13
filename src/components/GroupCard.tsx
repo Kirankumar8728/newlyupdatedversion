@@ -93,7 +93,7 @@ const GroupCardComponent: React.FC<GroupCardProps> = ({
   const publishedLabel = typeof formatPublishedDate === 'function' ? formatPublishedDate(group.publishedAt || group.createdAt) : 'Recently';
   const authorLabel = typeof getAuthorName === 'function' ? getAuthorName(group.authorName) : (group.authorName || 'Anonymous Visitor');
 
-  const isLcpCandidate = typeof rank === 'number' && rank <= 2;
+  const isLcpCandidate = typeof rank === 'number' && rank <= 4;
   const optimizedBanner = optimizeImageUrl(group.bannerUrl || group.imageUrl, 640, 80, group.category, group.title, true);
   const optimizedAvatar = optimizeImageUrl(group.imageUrl, 160, 75, group.category, group.title, false);
   const dailyExpiration = get24HourCycleExpiration();
@@ -235,9 +235,11 @@ const GroupCardComponent: React.FC<GroupCardProps> = ({
           key={optimizedBanner || optimizedAvatar}
           src={optimizedBanner || optimizedAvatar}
           alt={group.title}
+          width={640}
+          height={80}
           loading={isLcpCandidate ? "eager" : "lazy"}
           decoding="async"
-          fetchPriority={isLcpCandidate ? "high" : "auto"}
+          fetchPriority={isLcpCandidate ? "high" : "low"}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 blur-[1.5px] opacity-75"
           onError={(e) => handleGroupImageError(e, group, true)}
@@ -339,6 +341,8 @@ const GroupCardComponent: React.FC<GroupCardProps> = ({
                 key={optimizedAvatar}
                 src={optimizedAvatar}
                 alt={group.title}
+                width={56}
+                height={56}
                 loading={isLcpCandidate ? "eager" : "lazy"}
                 decoding="async"
                 fetchPriority={isLcpCandidate ? "high" : "auto"}

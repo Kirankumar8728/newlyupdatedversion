@@ -193,6 +193,7 @@ export function buildPageMetadata({
             follow: true,
             'max-image-preview': 'large',
             'max-snippet': -1,
+            'max-video-preview': -1,
           },
         },
     openGraph: {
@@ -203,7 +204,9 @@ export function buildPageMetadata({
       description,
       images: [
         {
-          url: absoluteImage,
+          url: absoluteImage.endsWith('/og-image.png')
+            ? `${siteUrl}/api/og?type=page&title=${encodeURIComponent(title.slice(0, 90))}&subtitle=${encodeURIComponent(description.slice(0, 140))}`
+            : absoluteImage,
           width: 1200,
           height: 630,
           alt: fullTitle,
@@ -215,7 +218,11 @@ export function buildPageMetadata({
       ...(seoSettings.twitterHandle ? { site: seoSettings.twitterHandle } : {}),
       title: fullTitle,
       description,
-      images: [absoluteImage],
+      images: [
+        absoluteImage.endsWith('/og-image.png')
+          ? `${siteUrl}/api/og?type=page&title=${encodeURIComponent(title.slice(0, 90))}&subtitle=${encodeURIComponent(description.slice(0, 140))}`
+          : absoluteImage,
+      ],
     },
     metadataBase: new URL(siteUrl),
   };
@@ -339,6 +346,24 @@ export function generateGroupJsonLd(group: Group) {
     }
   }
 
+  const discoverImageUrl = `${siteUrl}/api/og?type=group&id=${encodeURIComponent(group.id)}&title=${encodeURIComponent(group.title.slice(0, 90))}&platform=${encodeURIComponent(group.platform || 'other')}&category=${encodeURIComponent(group.category || 'Community')}&members=${Number(group.memberCount) || 0}`;
+  const validIconUrl =
+    group.imageUrl && (group.imageUrl.startsWith('http://') || group.imageUrl.startsWith('https://'))
+      ? group.imageUrl
+      : undefined;
+
+  const schemaImages: any[] = [
+    {
+      '@type': 'ImageObject',
+      url: discoverImageUrl,
+      width: 1200,
+      height: 630,
+    },
+  ];
+  if (validIconUrl) {
+    schemaImages.push(validIconUrl);
+  }
+
   return {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
@@ -346,13 +371,32 @@ export function generateGroupJsonLd(group: Group) {
     headline: `${group.title} — ${group.platform.toUpperCase()} Community`,
     description: group.description,
     url: groupUrl,
-    image: group.imageUrl,
+    primaryImageOfPage: {
+      '@type': 'ImageObject',
+      url: discoverImageUrl,
+      width: 1200,
+      height: 630,
+    },
+    image: schemaImages,
     datePublished: group.publishedAt || group.createdAt,
-    dateModified: group.updatedAt || group.createdAt,
-    inLanguage: group.language,
+    dateModified: group.updatedAt || group.publishedAt || group.createdAt,
+    inLanguage: group.language || 'en',
+    keywords: [
+      group.title,
+      `${group.platform} group`,
+      group.category,
+      ...(Array.isArray(group.customTags) ? group.customTags : []),
+    ]
+      .filter(Boolean)
+      .join(', '),
+    about: [
+      { '@type': 'Thing', name: group.category || 'Online Community' },
+      { '@type': 'Thing', name: `${group.platform.toUpperCase()} Groups` },
+    ],
     author: {
       '@type': 'Person',
-      name: group.authorName || 'Anonymous Visitor',
+      name: group.authorName || 'Group Links Community',
+      url: resolvedAuthorUrl,
     },
     publisher: {
       '@type': 'Organization',
@@ -360,7 +404,9 @@ export function generateGroupJsonLd(group: Group) {
       url: siteUrl,
       logo: {
         '@type': 'ImageObject',
-        url: `${siteUrl}/logo.png`,
+        url: `${siteUrl}/pwa-512x512.png`,
+        width: 512,
+        height: 512,
       },
     },
     mainEntity: {
@@ -368,12 +414,25 @@ export function generateGroupJsonLd(group: Group) {
       headline: group.title,
       articleBody: group.description,
       url: groupUrl,
+      image: schemaImages,
       author: {
         '@type': 'Person',
-        name: group.authorName || 'Anonymous Visitor',
+        name: group.authorName || 'Group Links Community',
         url: resolvedAuthorUrl,
       },
+      publisher: {
+        '@type': 'Organization',
+        name: SITE_NAME,
+        url: siteUrl,
+        logo: {
+          '@type': 'ImageObject',
+          url: `${siteUrl}/pwa-512x512.png`,
+          width: 512,
+          height: 512,
+        },
+      },
       datePublished: group.publishedAt || group.createdAt,
+      dateModified: group.updatedAt || group.publishedAt || group.createdAt,
       interactionStatistic: [
         {
           '@type': 'InteractionCounter',

@@ -4,7 +4,6 @@ import {
   ArrowLeft, 
   ArrowRight, 
   ExternalLink, 
-  Copy, 
   Check, 
   ShieldCheck, 
   BookOpen, 
@@ -48,7 +47,6 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
 }) => {
   const [agreedToRules, setAgreedToRules] = useState(false);
   const [sharedCopied, setSharedCopied] = useState(false);
-  const [iconBroken, setIconBroken] = useState(false);
 
   // Scroll to top when step changes
   useEffect(() => {
@@ -98,7 +96,7 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       // Try attaching the group icon image file when supported by the browser's Web Share API
-      if (group.imageUrl && !iconBroken && typeof navigator.canShare === 'function') {
+      if (group.imageUrl && typeof navigator.canShare === 'function') {
         try {
           const imgRes = await fetch(optimizeImageUrl(group.imageUrl), { mode: 'cors' });
           if (imgRes.ok) {
@@ -374,74 +372,25 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
             </div>
           </div>
 
-          {/* Share Group Card (Group Icon + Group Title + Group Description + Promotional Tagline + Group Page Link) */}
-          <div className="space-y-4 p-5 sm:p-6 rounded-3xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/70 dark:border-neutral-700/70">
-            <div className="flex items-start gap-4">
-              {/* Group Icon */}
-              <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-neutral-200 dark:bg-neutral-800 border border-neutral-300/80 dark:border-neutral-700 shrink-0 flex items-center justify-center shadow-sm">
-                {group.imageUrl && !iconBroken ? (
-                  <img
-                    src={optimizeImageUrl(group.imageUrl)}
-                    alt={group.title}
-                    className="w-full h-full object-cover"
-                    onError={() => setIconBroken(true)}
-                  />
-                ) : (
-                  <PlatformIcon platform={group.platform} className="w-8 h-8 text-indigo-500" />
-                )}
-              </div>
-
-              {/* Group Title & Description Preview */}
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300">
-                    {platformConfig.name}
-                  </span>
-                  <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-                    Share Community Page
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-extrabold text-neutral-900 dark:text-white leading-snug break-words">
-                  {group.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed line-clamp-3">
-                  {cleanDescription}
-                </p>
-                <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 pt-1">
-                  {SHARE_CLOSING_TEXT}
-                </p>
-              </div>
-            </div>
-
-            {/* Share Action Buttons */}
-            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleShareGroupPage}
-                className="flex-1 py-3 px-5 rounded-2xl text-xs sm:text-sm font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
-              >
-                <Share2 className="w-4 h-4" />
-                <span>Share Group</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyShareContent}
-                className="py-3 px-4 rounded-2xl text-xs sm:text-sm font-bold bg-white dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                {sharedCopied ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-500" />
-                    <span className="text-emerald-600 dark:text-emerald-400">Copied Share Text & Link!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    <span>Copy Share Post</span>
-                  </>
-                )}
-              </button>
-            </div>
+          {/* Share Button Only (Full group title, description, closing tagline & icon are sent when clicked) */}
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={handleShareGroupPage}
+              className="w-full py-3.5 px-5 rounded-2xl text-sm font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+            >
+              {sharedCopied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-300" />
+                  <span>Copied Share Link!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Group</span>
+                </>
+              )}
+            </button>
 
             {/* Safety assurance */}
             <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-start gap-2.5">

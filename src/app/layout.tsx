@@ -78,6 +78,16 @@ export const metadata: Metadata = {
       { url: '/grouplinks.app.jpeg', type: 'image/jpeg' },
     ],
   },
+  alternates: {
+    types: {
+      'application/rss+xml': [
+        {
+          url: `${siteUrl}/feed.xml`,
+          title: 'Group Links — Latest Active Communities & Guides',
+        },
+      ],
+    },
+  },
   robots: {
     index: true,
     follow: true,
@@ -99,10 +109,11 @@ export const metadata: Metadata = {
       'Discover active WhatsApp groups, Telegram channels, Discord servers and online communities by category, language and region.',
     images: [
       {
-        url: `${siteUrl}/og-image.png`,
+        url: `${siteUrl}/api/og?type=home`,
         width: 1200,
         height: 630,
         alt: 'Group Links Community Discovery',
+        type: 'image/png',
       },
     ],
   },
@@ -111,7 +122,7 @@ export const metadata: Metadata = {
     title: 'WhatsApp, Telegram & Discord Groups | Group Links Directory',
     description:
       'Discover active WhatsApp groups, Telegram channels, Discord servers and online communities by category, language and region.',
-    images: [`${siteUrl}/og-image.png`],
+    images: [`${siteUrl}/api/og?type=home`],
   },
 };
 
@@ -158,6 +169,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://pagead2.googlesyndication.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://cdn.discordapp.com" />
         <link rel="dns-prefetch" href="https://googleads.g.doubleclick.net" />
+        <link rel="alternate" type="application/rss+xml" title="Group Links — Latest Active Communities &amp; Guides" href={`${siteUrl}/feed.xml`} />
         <link rel="llms-txt" href="/llms.txt" />
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-slate-950 text-slate-100 antialiased font-sans flex flex-col selection:bg-emerald-500 selection:text-white">

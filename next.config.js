@@ -22,8 +22,6 @@ const nextConfig = {
     'octokit',
     'node-html-parser',
     '@google/genai',
-    '@aws-sdk/client-s3',
-    '@aws-sdk/s3-request-presigner',
   ],
   experimental: {
     webpackMemoryOptimizations: true,
@@ -82,11 +80,18 @@ const nextConfig = {
       { protocol: 'https', hostname: '**.instagram.com' },
       { protocol: 'https', hostname: '**.signal.org' },
       { protocol: 'https', hostname: '**.snapchat.com' },
-      { protocol: 'https', hostname: 'images.weserv.nl' },
     ],
   },
   async rewrites() {
     return [
+      {
+        source: '/rss.xml',
+        destination: '/feed.xml',
+      },
+      {
+        source: '/indexnow-key.txt',
+        destination: '/api/indexnow-key',
+      },
       {
         source: '/LLMS.TXT',
         destination: '/llms.txt',
@@ -142,13 +147,22 @@ const nextConfig = {
           },
         ],
       },
-      // 2. LLMS.txt & Sitemaps & robots caching
+      // 2. LLMS.txt, RSS Feed, Sitemaps & robots caching
       {
-        source: '/(llms.txt|llms-full.txt|robots.txt)',
+        source: '/(llms.txt|llms-full.txt|robots.txt|indexnow-key.txt)',
         headers: [
           {
             key: 'Cache-Control',
             value: 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400',
+          },
+        ],
+      },
+      {
+        source: '/(feed.xml|rss.xml)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=300, s-maxage=300, stale-while-revalidate=1800',
           },
         ],
       },
@@ -157,13 +171,13 @@ const nextConfig = {
         headers: [
           {
             key: 'Cache-Control',
-            value: 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400',
+            value: 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
           },
         ],
       },
-      // 3. Real-time API endpoints: Explicitly bypass Hostinger / Cloudflare / LiteSpeed / Nginx edge caches
+      // 3. Real-time API endpoints: Bypass proxy caches while allowing public caching on CDN, OG, Avatar, Sitemap & IndexNow routes
       {
-        source: '/api/:path((?!avatar/|sitemap\\.xml).*)',
+        source: '/api/:path((?!avatar/|cdn/|og|sitemap|indexnow-key).*)',
         headers: [
           {
             key: 'Cache-Control',
@@ -175,10 +189,6 @@ const nextConfig = {
           },
           {
             key: 'Surrogate-Control',
-            value: 'no-store',
-          },
-          {
-            key: 'Cloudflare-CDN-Cache-Control',
             value: 'no-store',
           },
           {
@@ -209,10 +219,6 @@ const nextConfig = {
           },
           {
             key: 'Surrogate-Control',
-            value: 'no-store',
-          },
-          {
-            key: 'Cloudflare-CDN-Cache-Control',
             value: 'no-store',
           },
           {

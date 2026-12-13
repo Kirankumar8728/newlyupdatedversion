@@ -95,20 +95,11 @@ function ensureDataDir() {
   }
 }
 
-let cachedDiskGroups: {
-  mtime: number;
-  data: Group[];
-} | null = null;
-
-let cachedDiskReports: {
-  mtime: number;
-  data: any[];
-} | null = null;
-
-let cachedDiskKeywords: {
-  mtime: number;
-  data: string[];
-} | null = null;
+const globalPersistence = globalThis as unknown as {
+  __glCachedDiskGroups?: { mtime: number; file: string; data: Group[] } | null;
+  __glCachedDiskReports?: { mtime: number; data: any[] } | null;
+  __glCachedDiskKeywords?: { mtime: number; data: string[] } | null;
+};
 
 /**
  * Returns the last modified timestamp of the groups file on disk.
@@ -124,7 +115,8 @@ export function getGroupsDiskMtime(): number {
 }
 
 /**
- * Loads persisted groups from disk cache (or auto-recovers from parent persistent folder / bundled master backup after a GitHub deployment).
+ * Loads persisted groups from disk cache (shared across all Next.js route bundles via globalThis).
+ * Auto-recovers from parent persistent folder or bundled master backup without triggering expensive JSON re-serialization.
  */
 export function loadGroupsFromDisk(): Group[] | null {
   try {
@@ -132,8 +124,14 @@ export function loadGroupsFromDisk(): Group[] | null {
     const targetFile = resolveGroupsReadFile();
     if (targetFile) {
       const stat = fs.statSync(targetFile);
-      if (cachedDiskGroups && cachedDiskGroups.mtime === stat.mtimeMs && cachedDiskGroups.data.length > 0) {
-        return cachedDiskGroups.data;
+      const existingCache = globalPersistence.__glCachedDiskGroups;
+      if (
+        existingCache &&
+        existingCache.mtime === stat.mtimeMs &&
+        existingCache.file === targetFile &&
+        existingCache.data.length > 0
+      ) {
+        return existingCache.data;
       }
       const raw = fs.readFileSync(targetFile, 'utf-8');
       if (raw.trim()) {
@@ -144,20 +142,32 @@ export function loadGroupsFromDisk(): Group[] | null {
           ? parsed.groups
           : null;
         if (Array.isArray(groupsArray) && groupsArray.length > 0) {
-          cachedDiskGroups = {
+          globalPersistence.__glCachedDiskGroups = {
             mtime: stat.mtimeMs,
+            file: targetFile,
             data: groupsArray,
           };
-          // If recovered from parent directory or bundled backup after a GitHub deployment wiped/reset process.cwd()/.data, mirror back to GROUPS_FILE and parent persistent folders automatically
-          if (targetFile !== GROUPS_FILE) {
-            saveGroupsToDiskSync(groupsArray);
+
+          // Lightweight byte-copy recovery to GROUPS_FILE ONLY if missing or wiped (< 100 KB) — zero JSON.stringify RAM spike
+          if (targetFile !== GROUPS_FILE && !isServerless) {
+            try {
+              const localExists = fs.existsSync(GROUPS_FILE);
+              const localSize = localExists ? fs.statSync(GROUPS_FILE).size : 0;
+              if (!localExists || (localSize < 100_000 && stat.size > 500_000)) {
+                if (Array.isArray(parsed)) {
+                  fs.copyFileSync(targetFile, GROUPS_FILE);
+                } else {
+                  fs.writeFileSync(GROUPS_FILE, JSON.stringify(groupsArray), 'utf-8');
+                }
+              }
+            } catch {}
           }
           return groupsArray;
         }
       }
     }
 
-    // Fallback: If a GitHub deployment wiped .data and no parent mirror exists yet, bootstrap automatically from the bundled master backup in public/assets/aistudio/
+    // Fallback: If a GitHub deployment wiped .data and no parent mirror exists yet, bootstrap from bundled master backup
     for (const backupFile of getBundledBackupCandidateFiles()) {
       try {
         if (fs.existsSync(backupFile)) {
@@ -192,10 +202,24 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
     ensureDataDir();
     if (!Array.isArray(groups)) return false;
 
+    // Guard against accidentally overwriting a full dataset (>500KB) with an empty/placeholder array (<5 groups)
+    if (groups.length < 5) {
+      const existingFile = resolveGroupsReadFile();
+      if (existingFile) {
+        try {
+          if (fs.statSync(existingFile).size > 500_000) {
+            return false;
+          }
+        } catch {}
+      }
+    }
+
     let filePath = GROUPS_FILE;
     const serialized = JSON.stringify(groups);
     try {
-      fs.writeFileSync(filePath, serialized, 'utf-8');
+      const tmpPath = `${filePath}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, 'utf-8');
+      fs.renameSync(tmpPath, filePath);
     } catch (writeErr: any) {
       if (writeErr?.code === 'EROFS' || writeErr?.code === 'EACCES') {
         filePath = path.join(TMP_DATA_DIR, 'nexus-groups.json');
@@ -206,22 +230,26 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
       }
     }
 
-    // Mirror to parent persistent directories outside the Git repo folder on Hostinger so future GitHub deployments never lose data
+    // Mirror to primary parent persistent directory outside the Git repo folder on Hostinger
     if (!isServerless && groups.length > 0) {
-      for (const parentDir of [PARENT_PERSISTENT_DIR_1, PARENT_PERSISTENT_DIR_2]) {
+      for (const parentDir of [PARENT_PERSISTENT_DIR_1]) {
         try {
           if (!fs.existsSync(parentDir)) {
             fs.mkdirSync(parentDir, { recursive: true });
           }
-          fs.writeFileSync(path.join(parentDir, 'nexus-groups.json'), serialized, 'utf-8');
+          const parentTarget = path.join(parentDir, 'nexus-groups.json');
+          const parentTmp = `${parentTarget}.tmp`;
+          fs.writeFileSync(parentTmp, serialized, 'utf-8');
+          fs.renameSync(parentTmp, parentTarget);
         } catch {}
       }
     }
 
     try {
       const stat = fs.statSync(filePath);
-      cachedDiskGroups = {
+      globalPersistence.__glCachedDiskGroups = {
         mtime: stat.mtimeMs,
+        file: filePath,
         data: groups,
       };
     } catch {}
@@ -253,14 +281,14 @@ export function loadReportsFromDisk(): any[] | null {
     const targetFile = fs.existsSync(REPORTS_FILE) ? REPORTS_FILE : path.join('/tmp', '.data', 'nexus-reports.json');
     if (!fs.existsSync(targetFile)) return null;
     const stat = fs.statSync(targetFile);
-    if (cachedDiskReports && cachedDiskReports.mtime === stat.mtimeMs) {
-      return cachedDiskReports.data;
+    if (globalPersistence.__glCachedDiskReports && globalPersistence.__glCachedDiskReports.mtime === stat.mtimeMs) {
+      return globalPersistence.__glCachedDiskReports.data;
     }
     const raw = fs.readFileSync(targetFile, 'utf-8');
     if (!raw.trim()) return null;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      cachedDiskReports = {
+      globalPersistence.__glCachedDiskReports = {
         mtime: stat.mtimeMs,
         data: parsed,
       };
@@ -285,7 +313,7 @@ export function saveReportsToDisk(reports: any[]): boolean {
     }
     try {
       const stat = fs.statSync(filePath);
-      cachedDiskReports = {
+      globalPersistence.__glCachedDiskReports = {
         mtime: stat.mtimeMs,
         data: reports,
       };
@@ -303,14 +331,14 @@ export function loadKeywordsFromDisk(): string[] | null {
     const targetFile = fs.existsSync(KEYWORDS_FILE) ? KEYWORDS_FILE : path.join('/tmp', '.data', 'nexus-keywords.json');
     if (!fs.existsSync(targetFile)) return null;
     const stat = fs.statSync(targetFile);
-    if (cachedDiskKeywords && cachedDiskKeywords.mtime === stat.mtimeMs) {
-      return cachedDiskKeywords.data;
+    if (globalPersistence.__glCachedDiskKeywords && globalPersistence.__glCachedDiskKeywords.mtime === stat.mtimeMs) {
+      return globalPersistence.__glCachedDiskKeywords.data;
     }
     const raw = fs.readFileSync(targetFile, 'utf-8');
     if (!raw.trim()) return null;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      cachedDiskKeywords = {
+      globalPersistence.__glCachedDiskKeywords = {
         mtime: stat.mtimeMs,
         data: parsed,
       };
@@ -335,7 +363,7 @@ export function saveKeywordsToDisk(keywords: string[]): boolean {
     }
     try {
       const stat = fs.statSync(filePath);
-      cachedDiskKeywords = {
+      globalPersistence.__glCachedDiskKeywords = {
         mtime: stat.mtimeMs,
         data: keywords,
       };
@@ -348,6 +376,7 @@ export function saveKeywordsToDisk(keywords: string[]): boolean {
 }
 
 export function clearPersistenceCache(): void {
-  cachedDiskReports = null;
-  cachedDiskKeywords = null;
+  globalPersistence.__glCachedDiskGroups = null;
+  globalPersistence.__glCachedDiskReports = null;
+  globalPersistence.__glCachedDiskKeywords = null;
 }

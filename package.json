@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "NODE_OPTIONS=--max-old-space-size=1024 next dev -p 3000 -H 0.0.0.0",
-    "build": "NODE_OPTIONS=--max-old-space-size=1536 next build",
+    "dev": "NODE_OPTIONS=--max-old-space-size=2048 next dev -p 3000 -H 0.0.0.0",
+    "build": "NODE_OPTIONS=--max-old-space-size=2048 next build",
     "start": "next start -H 0.0.0.0",
     "lint": "NODE_OPTIONS=--max-old-space-size=1024 tsc --noEmit",
     "sitemap:generate": "node scripts/generate-sitemap.mjs",

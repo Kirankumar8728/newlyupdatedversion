@@ -21,24 +21,45 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
     '/rules',
   ];
 
+  const allowedPublicAssets = [
+    '/',
+    '/ads.txt',
+    '/feed.xml',
+    '/rss.xml',
+    '/indexnow-key.txt',
+    '/api/og',
+    '/api/cdn/',
+    '/api/avatar/',
+    '/api/sitemap',
+    '/api/sitemap.xml',
+  ];
+
   return {
     rules: [
       {
         userAgent: ['Mediapartners-Google', 'AdsBot-Google', 'AdsBot-Google-Mobile'],
-        allow: ['/', '/ads.txt'],
+        allow: allowedPublicAssets,
         disallow: ['/admin', '/kiran8728', '/api/', '/internal'],
       },
       {
         userAgent: '*',
-        allow: ['/', '/ads.txt', '/api/sitemap.xml'],
+        allow: allowedPublicAssets,
         disallow: disallowedPaths,
       },
       {
         userAgent: [
           'Googlebot',
           'Googlebot-Image',
+          'Googlebot-News',
           'Bingbot',
+          'Yandex',
+          'DuckDuckBot',
           'Applebot',
+          'facebookexternalhit',
+          'Twitterbot',
+          'WhatsApp',
+          'TelegramBot',
+          'Discordbot',
           'GPTBot',
           'ChatGPT-User',
           'Google-Extended',
@@ -49,17 +70,19 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
           'cohere-ai',
           'Bytespider',
         ],
-        allow: ['/', '/ads.txt', '/api/sitemap.xml'],
+        allow: allowedPublicAssets,
         disallow: disallowedPaths,
       },
     ],
     sitemap: isAdultSub
       ? [
           `${baseUrl}/sitemap.xml`,
+          `${baseUrl}/api/sitemap`,
           `${baseUrl}/api/sitemap.xml`,
         ]
       : [
           `${baseUrl}/sitemap.xml`,
+          `${baseUrl}/api/sitemap`,
           `${baseUrl}/api/sitemap.xml`,
           `${baseUrl}/sitemap-index.xml`,
           `${baseUrl}/sitemaps/core/sitemap.xml`,

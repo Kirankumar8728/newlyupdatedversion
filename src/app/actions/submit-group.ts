@@ -408,6 +408,10 @@ export async function submitGroupAction(input: SubmitGroupInput): Promise<Submit
       console.warn('[SubmitGroupAction] Revalidation notice:', revErr);
     }
 
+    import('@/src/lib/instant-indexing')
+      .then(({ notifySearchEnginesNewGroup }) => notifySearchEnginesNewGroup(savedGroup))
+      .catch(() => {});
+
     return {
       success: true,
       updated: true,
@@ -449,24 +453,24 @@ export async function submitGroupAction(input: SubmitGroupInput): Promise<Submit
   const newId = `grp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
   const slug = generateSlug(cleanTitle) || newId;
 
-  // Upload image to Cloudflare R2 (cdn.grouplinks.app) UNLESS it's an adult group
+  // Store image directly on cdn.grouplinks.app UNLESS it's an adult group
   const isNewAdultGroup = input.isNsfw || cleanCategory === 'Adult / 18+';
 
-  let r2NewImageUrl = finalImageUrl;
-  if (!isNewAdultGroup && r2NewImageUrl && !r2NewImageUrl.includes('cdn.grouplinks.app') && !r2NewImageUrl.startsWith('data:image/')) {
+  let cdnNewImageUrl = finalImageUrl;
+  if (!isNewAdultGroup && cdnNewImageUrl && !cdnNewImageUrl.includes('cdn.grouplinks.app') && !cdnNewImageUrl.startsWith('data:image/')) {
     try {
-      const r2Res = await uploadImageToR2(r2NewImageUrl, cleanTitle || 'group-icon');
-      if (r2Res.success && r2Res.r2Url) {
-        if (r2Res.r2Url.startsWith('https://cdn.grouplinks.app') || !finalImageUrl.startsWith('http')) {
-          r2NewImageUrl = r2Res.r2Url;
+      const cdnRes = await uploadImageToR2(cdnNewImageUrl, cleanTitle || 'group-icon');
+      if (cdnRes.success && cdnRes.r2Url) {
+        if (cdnRes.r2Url.startsWith('https://cdn.grouplinks.app') || !finalImageUrl.startsWith('http')) {
+          cdnNewImageUrl = cdnRes.r2Url;
         }
       }
-    } catch (r2Err) {
-      console.warn('[SubmitGroupAction] R2 upload notice for new group:', r2Err);
+    } catch (cdnErr) {
+      console.warn('[SubmitGroupAction] CDN store notice for new group:', cdnErr);
     }
   }
 
-  const validImageUrl = resolveValidGroupImage(r2NewImageUrl, cleanCategory, cleanTitle, false);
+  const validImageUrl = resolveValidGroupImage(cdnNewImageUrl, cleanCategory, cleanTitle, false);
   const validBannerUrl = validImageUrl;
 
   const groupRecord: Partial<Group> = {
@@ -541,6 +545,11 @@ export async function submitGroupAction(input: SubmitGroupInput): Promise<Submit
     } catch (revErr) {
       console.warn('[SubmitGroupAction] Revalidation notice:', revErr);
     }
+
+    // Trigger instant search engine indexing (WebSub + IndexNow + sitemap/feed revalidation)
+    import('@/src/lib/instant-indexing')
+      .then(({ notifySearchEnginesNewGroup }) => notifySearchEnginesNewGroup(saved))
+      .catch(() => {});
 
     return {
       success: true,

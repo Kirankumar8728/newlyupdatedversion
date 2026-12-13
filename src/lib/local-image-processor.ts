@@ -6,6 +6,11 @@ import { computeImageHash, isKnownAdultImageHash } from './image-hash-db';
 import { uploadToCdn } from './r2';
 import { isSafeExternalHttpUrl } from './security';
 
+try {
+  sharp.cache(false);
+  sharp.concurrency(1);
+} catch {}
+
 export interface ProcessedImageResult {
   success: boolean;
   imageUrl?: string;

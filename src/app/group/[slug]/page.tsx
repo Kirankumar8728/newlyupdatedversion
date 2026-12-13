@@ -52,34 +52,52 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ? baseGroupDesc
     : `${baseGroupDesc} ${shareClosingLine}`;
 
+  const baseOrigin = groupIsAdult ? 'https://adult.grouplinks.app' : 'https://grouplinks.app';
+  const discoverCardUrl = `${baseOrigin}/api/og?type=group&id=${encodeURIComponent(group.id)}&title=${encodeURIComponent(group.title.slice(0, 90))}&platform=${encodeURIComponent(group.platform || 'other')}&category=${encodeURIComponent(group.category || 'Community')}&members=${Number(group.memberCount) || 0}`;
+
   const meta = buildPageMetadata({
     title: seo.title,
     description: seo.description,
-    imageUrl: validGroupIcon,
+    imageUrl: discoverCardUrl,
     pathname: canonicalPath,
+    type: 'article',
     rawTitle: true,
     keywords: group.rankKeywords || [group.title, `${group.platform} group`, group.category],
   });
+
+  const ogImages: Array<{ url: string; width?: number; height?: number; alt: string }> = [
+    {
+      url: discoverCardUrl,
+      width: 1200,
+      height: 630,
+      alt: `${group.title} — ${group.platform.toUpperCase()} Group`,
+    },
+  ];
+  if (validGroupIcon) {
+    ogImages.push({ url: validGroupIcon, alt: group.title });
+  }
 
   const socialMeta: Metadata = {
     ...meta,
     openGraph: meta.openGraph
       ? {
           ...meta.openGraph,
+          type: 'article',
           title: group.title,
           description: socialShareDescription,
-          images: validGroupIcon
-            ? [{ url: validGroupIcon, alt: group.title }]
-            : meta.openGraph.images,
+          publishedTime: group.publishedAt || group.createdAt,
+          modifiedTime: group.updatedAt || group.publishedAt || group.createdAt,
+          section: group.category || 'Communities',
+          images: ogImages,
         }
       : undefined,
     twitter: meta.twitter
       ? {
           ...meta.twitter,
-          card: 'summary',
+          card: 'summary_large_image',
           title: group.title,
           description: socialShareDescription,
-          images: validGroupIcon ? [validGroupIcon] : meta.twitter.images,
+          images: [discoverCardUrl],
         }
       : undefined,
   };

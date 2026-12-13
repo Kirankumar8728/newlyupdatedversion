@@ -63,16 +63,6 @@ module.exports = require("next/dist/server/app-render/work-unit-async-storage.ex
 
 /***/ }),
 
-/***/ "@aws-sdk/client-s3":
-/*!*************************************!*\
-  !*** external "@aws-sdk/client-s3" ***!
-  \*************************************/
-/***/ ((module) => {
-
-module.exports = require("@aws-sdk/client-s3");
-
-/***/ }),
-
 /***/ "@google/genai":
 /*!********************************!*\
   !*** external "@google/genai" ***!

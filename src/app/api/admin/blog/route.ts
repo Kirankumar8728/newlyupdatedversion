@@ -19,6 +19,9 @@ function revalidateBlogPaths(slug?: string, oldSlug?: string) {
     if (oldSlug && oldSlug !== slug) revalidatePath(`/blog/${oldSlug}`);
     revalidatePath('/sitemap.xml');
     revalidatePath('/sitemap-static.xml');
+    revalidatePath('/api/sitemap');
+    revalidatePath('/feed.xml');
+    revalidatePath('/rss.xml');
   } catch {}
 }
 
@@ -93,6 +96,13 @@ export async function POST(req: NextRequest) {
     });
 
     revalidateBlogPaths(post.slug);
+    if (post.status === 'published') {
+      import('@/src/lib/instant-indexing')
+        .then(({ notifySearchEnginesBlogPost }) =>
+          notifySearchEnginesBlogPost(post.slug, auth.portal === 'adult')
+        )
+        .catch(() => {});
+    }
 
     logAdminAction(
       ADMIN_EMAIL || 'admin',
@@ -170,6 +180,13 @@ export async function PUT(req: NextRequest) {
     }
 
     revalidateBlogPaths(updated.slug, oldSlug);
+    if (updated.status === 'published') {
+      import('@/src/lib/instant-indexing')
+        .then(({ notifySearchEnginesBlogPost }) =>
+          notifySearchEnginesBlogPost(updated.slug, auth.portal === 'adult')
+        )
+        .catch(() => {});
+    }
 
     logAdminAction(
       ADMIN_EMAIL || 'admin',

@@ -49,11 +49,17 @@ export async function generateMetadata(props: {
     authorName: post.authorName,
   });
 
+  const baseOrigin = isAdultSub ? 'https://adult.grouplinks.app' : getSiteUrl();
+  const blogDiscoverImage =
+    post.coverImage && post.coverImage.startsWith('http')
+      ? post.coverImage
+      : `${baseOrigin}/api/og?type=blog&title=${encodeURIComponent(post.title.slice(0, 90))}&category=${encodeURIComponent(post.category || 'Editorial')}`;
+
   const meta = buildPageMetadata({
     title: resolvedSeo.title,
     description: resolvedSeo.description,
     pathname: `/blog/${post.slug}`,
-    imageUrl: post.coverImage || undefined,
+    imageUrl: blogDiscoverImage,
     type: 'article',
     rawTitle: true,
     keywords: [
@@ -63,16 +69,30 @@ export async function generateMetadata(props: {
     ].filter(Boolean),
   });
 
+  const enrichedMeta: Metadata = {
+    ...meta,
+    openGraph: meta.openGraph
+      ? {
+          ...meta.openGraph,
+          type: 'article',
+          publishedTime: post.publishedAt || post.createdAt,
+          modifiedTime: post.updatedAt || post.publishedAt || post.createdAt,
+          section: post.category || 'Guides',
+          authors: [post.authorName || 'Group Links Editorial'],
+        }
+      : undefined,
+  };
+
   if (isAdultSub) {
     const adultCanonical = `https://adult.grouplinks.app/blog/${post.slug}`;
     return {
-      ...meta,
-      alternates: { ...(meta.alternates || {}), canonical: adultCanonical },
-      openGraph: meta.openGraph ? { ...meta.openGraph, url: adultCanonical } : undefined,
+      ...enrichedMeta,
+      alternates: { ...(enrichedMeta.alternates || {}), canonical: adultCanonical },
+      openGraph: enrichedMeta.openGraph ? { ...enrichedMeta.openGraph, url: adultCanonical } : undefined,
     };
   }
 
-  return meta;
+  return enrichedMeta;
 }
 
 export default async function BlogArticlePage(props: {
@@ -106,27 +126,47 @@ export default async function BlogArticlePage(props: {
     { name: post.title, url: `/blog/${post.slug}` },
   ]);
 
+  const articleHeroImage = post.coverImage
+    ? post.coverImage.startsWith('http')
+      ? post.coverImage
+      : `${siteUrl}${post.coverImage}`
+    : `${siteUrl}/api/og?type=blog&title=${encodeURIComponent(post.title.slice(0, 90))}&category=${encodeURIComponent(post.category || 'Editorial')}`;
+
   const articleJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
     headline: post.title,
     description: post.seoDescription || post.excerpt || extractFirstParagraphText(post.content),
-    image: post.coverImage
-      ? [post.coverImage.startsWith('http') ? post.coverImage : `${siteUrl}${post.coverImage}`]
-      : undefined,
+    image: [
+      {
+        '@type': 'ImageObject',
+        url: articleHeroImage,
+        width: 1200,
+        height: 630,
+      },
+    ],
     datePublished: post.publishedAt || post.createdAt,
-    dateModified: post.updatedAt,
+    dateModified: post.updatedAt || post.publishedAt || post.createdAt,
     wordCount: post.wordCount,
     articleSection: post.category,
+    inLanguage: 'en',
+    isAccessibleForFree: true,
     keywords: [...(post.focusKeyword ? [post.focusKeyword] : []), ...(post.tags || [])].join(', '),
     author: {
       '@type': 'Person',
       name: post.authorName || 'Group Links Editorial',
+      url: `${siteUrl}/editorial-standards`,
     },
     publisher: {
       '@type': 'Organization',
       name: 'Group Links',
       url: siteUrl,
+      logo: {
+        '@type': 'ImageObject',
+        url: `${siteUrl}/pwa-512x512.png`,
+        width: 512,
+        height: 512,
+      },
     },
     mainEntityOfPage: {
       '@type': 'WebPage',

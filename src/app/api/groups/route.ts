@@ -493,6 +493,11 @@ export async function POST(req: NextRequest) {
         console.warn('[API /api/groups POST] Revalidation warning:', revErr);
       }
 
+      // Non-blocking instant indexing (WebSub + IndexNow + Google Indexing API + sitemap/feed revalidation)
+      import('@/src/lib/instant-indexing')
+        .then(({ notifySearchEnginesNewGroup }) => notifySearchEnginesNewGroup(savedGroup))
+        .catch(() => {});
+
       return NextResponse.json({
         success: true,
         updated: true,
@@ -654,7 +659,14 @@ export async function POST(req: NextRequest) {
       }
       revalidatePath('/sitemap.xml');
       revalidatePath('/sitemap-groups.xml');
+      revalidatePath('/api/sitemap');
+      revalidatePath('/feed.xml');
     } catch {}
+
+    // Non-blocking instant indexing (WebSub + IndexNow + optional Google Indexing API)
+    import('@/src/lib/instant-indexing')
+      .then(({ notifySearchEnginesNewGroup }) => notifySearchEnginesNewGroup(newGroup))
+      .catch(() => {});
 
     return NextResponse.json({ success: true, group: sanitizeGroupForPublic(newGroup, { isAdmin: auth.isAdmin }) }, { status: 201, headers: REALTIME_NO_CACHE_HEADERS });
   } catch (error: any) {
