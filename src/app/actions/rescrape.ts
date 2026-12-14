@@ -97,8 +97,8 @@ export async function triggerGroupRescrapeAction(groupIdOrSlug: string, adminTok
           if (r2Res.success && r2Res.r2Url) {
             finalImg = r2Res.r2Url;
           }
-        } catch (r2Err) {
-          console.warn('[R2 STORAGE ACTION] Mirror notice:', r2Err);
+        } catch (cdnErr) {
+          console.warn('[CDN STORAGE ACTION] Mirror notice:', cdnErr);
         }
       }
 
@@ -350,7 +350,7 @@ export async function toggleGroupLockAction(groupIdOrSlug: string, isLocked?: bo
 }
 
 /**
- * Administrative action to update a group image with automatic R2 / cdn.grouplinks.app optimization.
+ * Administrative action to update a group image with automatic cdn.grouplinks.app optimization.
  */
 export async function changeGroupImageAction(groupIdOrSlug: string, newImageUrl: string, adminToken?: string) {
   try {
@@ -386,8 +386,8 @@ export async function changeGroupImageAction(groupIdOrSlug: string, newImageUrl:
         if (r2Res.success && r2Res.r2Url) {
           finalImg = r2Res.r2Url;
         }
-      } catch (r2Err) {
-        console.warn('[ADMIN CHANGE IMAGE ACTION] R2 notice:', r2Err);
+      } catch (cdnErr) {
+        console.warn('[ADMIN CHANGE IMAGE ACTION] CDN notice:', cdnErr);
       }
     }
 

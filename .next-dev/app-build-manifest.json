@@ -1,9 +1,9 @@
 {
   "pages": {
-    "/api/indexnow-key/route": [
+    "/api/admin/restore-images/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/indexnow-key/route.js"
+      "static/chunks/app/api/admin/restore-images/route.js"
     ],
     "/global-error": [
       "static/chunks/webpack.js",
@@ -31,35 +31,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/page.js"
     ],
-    "/api/groups/route": [
+    "/kiran8728/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/groups/route.js"
-    ],
-    "/feed.xml/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/feed.xml/route.js"
-    ],
-    "/api/sitemap/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/api/sitemap/route.js"
-    ],
-    "/api/og/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/api/og/route.js"
-    ],
-    "/robots.txt/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/robots.txt/route.js"
-    ],
-    "/group/[slug]/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/group/[slug]/page.js"
+      "static/chunks/app/kiran8728/page.js"
     ]
   }
 }

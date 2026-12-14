@@ -194,7 +194,6 @@ export function rateLimitResponse(retryAfterSeconds: number, message?: string, l
         'Expires': '0',
         'CDN-Cache-Control': 'no-store',
         'Surrogate-Control': 'no-store',
-        'Cloudflare-CDN-Cache-Control': 'no-store',
         'Retry-After': String(retryAfterSeconds),
         'X-RateLimit-Limit': String(limit),
         'X-RateLimit-Remaining': '0',

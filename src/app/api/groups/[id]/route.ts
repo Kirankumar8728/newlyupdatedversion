@@ -114,7 +114,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
         updatePayload.imageUrl = null;
       } else if (typeof body.imageUrl === 'string') {
         let finalImg = body.imageUrl.trim();
-        // If admin updates image, upload to R2 / cdn.grouplinks.app
+        // If admin updates image, save to cdn.grouplinks.app storage
         if (auth.isAdmin && finalImg && !finalImg.includes('cdn.grouplinks.app')) {
           try {
             const r2Res = await uploadImageToR2(finalImg, body.title || existing.title || 'group-icon');

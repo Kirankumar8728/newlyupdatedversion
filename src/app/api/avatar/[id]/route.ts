@@ -168,7 +168,12 @@ function inferContentTypeFromPath(filePath: string): string {
 
 function isLegacyCloudflareR2Url(url: string): boolean {
   const lower = url.toLowerCase();
-  return lower.includes('.r2.dev') || lower.includes('r2.cloudflarestorage.com');
+  return (
+    lower.includes('.r2.dev') ||
+    lower.includes('r2.cloudflarestorage.com') ||
+    lower.includes('imagedelivery.net') ||
+    lower.includes('cloudflare-ipfs.com')
+  );
 }
 
 async function fetchImagePayload(

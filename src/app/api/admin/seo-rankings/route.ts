@@ -121,14 +121,14 @@ export async function GET(req: NextRequest) {
         includeAdult: isAdultPortal,
         hideAdultFilter: !isAdultPortal,
       }).catch(() => ({
-        groups: [],
+        groups: [] as any[],
         total: 0,
         page: 1,
         pageSize: 5000,
         totalPages: 1,
         hasMore: false,
       })),
-      listBlogPosts({ status: 'all', domainScope: auth.portal }).catch(() => []),
+      listBlogPosts({ status: 'all', domainScope: auth.portal }).catch(() => [] as any[]),
     ]);
 
     const groups = groupsResult.groups || [];

@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
       // Add the JSON data
       zip.addFile('backup_data.json', Buffer.from(JSON.stringify(backupData, null, 2)));
       
-      // Add physical images by downloading from source (Hostinger/R2)
+      // Add physical images by downloading from cdn.grouplinks.app / image sources
       // We will create a map of image URLs to their content in the zip
       for (const group of db) {
         if (group.imageUrl && isSafeExternalHttpUrl(group.imageUrl)) {

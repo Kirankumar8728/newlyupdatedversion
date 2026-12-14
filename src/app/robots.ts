@@ -2,6 +2,8 @@ import { MetadataRoute } from 'next';
 import { getSiteUrl } from '@/src/lib/rank';
 import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
 
+export const dynamic = 'force-dynamic';
+
 export default async function robots(): Promise<MetadataRoute.Robots> {
   const isAdultSub = await isAdultSubdomainRequest();
   const baseUrl = isAdultSub

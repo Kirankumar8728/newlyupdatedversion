@@ -8267,6 +8267,14 @@
     .dark\:hover\:border-rose-800:where(.dark, .dark *):hover {
       border-color: var(--color-rose-800);
     }
+    .dark\:hover\:bg-amber-900\/60:where(.dark, .dark *):hover {
+      background-color: color-mix(in srgb, oklch(41.4% 0.112 45.904) 60%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .dark\:hover\:bg-amber-900\/60:where(.dark, .dark *):hover {
+        background-color: color-mix(in oklab, var(--color-amber-900) 60%, transparent);
+      }
+    }
     .dark\:hover\:bg-amber-950\/40:where(.dark, .dark *):hover {
       background-color: color-mix(in srgb, oklch(27.9% 0.077 45.635) 40%, transparent);
     }

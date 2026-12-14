@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4B. Handle Restore Image (Check cdn.grouplinks.app -> R2 -> Live URL/Rescrape -> Category Fallback)
+    // 4B. Handle Restore Image (Check local cdn.grouplinks.app -> Live URL/Rescrape -> Category Fallback)
     if (action === 'restore_image') {
       const result = await restoreSingleGroupImage(existingGroup, {
         skipRescrape: Boolean(body.skipRescrape),
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // B. Handle Change Image (Custom image URL or base64 upload to Cloudflare R2 / cdn.grouplinks.app)
+    // B. Handle Change Image (Custom image URL or base64 saved directly to cdn.grouplinks.app)
     if (action === 'change_image') {
       const newImageUrl = (body.newImageUrl || body.imageUrl || '').trim();
       if (!newImageUrl) {

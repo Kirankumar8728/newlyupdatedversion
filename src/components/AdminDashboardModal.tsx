@@ -90,7 +90,9 @@ import {
   calculateRankGrade,
   detectPlatformFromUrl,
   ensureUrlMatchesPlatform,
-  extractUrlsFromText
+  extractUrlsFromText,
+  optimizeImageUrl,
+  handleGroupImageError
 } from '../utils/helpers';
 import { 
   getStoredKeywords, 
@@ -879,7 +881,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   };
 
-  // Recheck & Restore Image for a single group (verifies cdn.grouplinks.app / R2 / live source, otherwise applies category fallback)
+  // Recheck & Restore Image for a single group (verifies local cdn.grouplinks.app disk / live source, otherwise applies category fallback)
   const handleRestoreSingleGroupImage = async (group: Group) => {
     if (!group || !group.id) return;
     setRestoringGroupId(group.id);
@@ -1074,6 +1076,135 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     } catch (err: any) {
       setActionProgress(null);
       alert(`Restore All Group Images failed: ${err.message || 'Network error'}`);
+    } finally {
+      setIsRestoringAllImages(false);
+    }
+  };
+
+  // Audit & Migrate Old Cloudflare / Un-migrated CDN Images onto Local cdn.grouplinks.app Storage
+  const handleCheckAndMigrateOldCdnImages = async () => {
+    if (isRestoringAllImages) return;
+    setIsRestoringAllImages(true);
+    try {
+      const auditRes = await fetch('/api/admin/restore-images', {
+        method: 'GET',
+        headers: { ...getAdminAuthHeaders() },
+      });
+      const audit = await auditRes.json();
+      if (!auditRes.ok || !audit.success) {
+        throw new Error(audit.error || 'Failed to scan old CDN images');
+      }
+
+      const oldCount = Number(audit.oldCloudflareCdnMissing || 0);
+      const oldBlogCount = Number(audit.oldBlogCdnMissing || 0);
+      const totalOldCount = oldCount + oldBlogCount;
+      const localOk = Number(audit.localCdnOk || 0);
+      const externalCount = Number(audit.externalHttp || 0);
+      const fallbackCount = Number(audit.fallbackSvg || 0);
+      const localFiles = Number(audit.localCdnFilesCount || 0);
+
+      if (totalOldCount === 0) {
+        setBulkDeleteNotice(
+          `✅ CDN Audit Clean: 0 old Cloudflare/missing CDN images found across ${audit.totalGroups} groups & ${audit.totalBlogPosts || 0} blog posts! (${localOk} stored locally on cdn.grouplinks.app, ${localFiles} CDN disk files, ${externalCount} external, ${fallbackCount} fallback).`
+        );
+        setTimeout(() => setBulkDeleteNotice(null), 7000);
+        return;
+      }
+
+      const proceed = confirm(
+        `CDN Image Audit Results (${audit.totalGroups} groups, ${audit.totalBlogPosts || 0} blog posts):\n\n` +
+          `• Old Cloudflare / Un-migrated Group CDN Images: ${oldCount}\n` +
+          `• Old Cloudflare / Un-migrated Blog Cover Images: ${oldBlogCount}\n` +
+          `• Verified Local cdn.grouplinks.app Files: ${localOk} (${localFiles} files on disk)\n` +
+          `• External Platform Images: ${externalCount}\n` +
+          `• Category Fallback SVGs: ${fallbackCount}\n\n` +
+          `Migrate all ${totalOldCount} old Cloudflare/missing CDN image(s) to your own cdn.grouplinks.app disk (or re-scrape live / apply fallback) now?`
+      );
+      if (!proceed) {
+        setBulkDeleteNotice(
+          `ℹ️ Audit found ${oldCount} group & ${oldBlogCount} blog old Cloudflare/missing CDN image(s) not yet saved on local cdn.grouplinks.app disk.`
+        );
+        setTimeout(() => setBulkDeleteNotice(null), 6000);
+        return;
+      }
+
+      let remaining = Math.max(1, oldCount);
+      let totalProcessed = 0;
+      let migrated = 0;
+      let fallbackApplied = 0;
+      let safetyLoops = 0;
+      const maxLoops = Math.ceil(Math.max(1, oldCount) / 15) + 5;
+
+      setActionProgress({
+        title: `Migrating ${totalOldCount} Old Cloudflare/CDN Images to cdn.grouplinks.app`,
+        current: 0,
+        total: totalOldCount,
+        statusText: 'Pulling/re-scraping old CDN images directly onto local cdn.grouplinks.app storage...',
+        color: 'indigo',
+      });
+
+      while (remaining > 0 && safetyLoops < maxLoops) {
+        safetyLoops++;
+        const batchRes = await fetch('/api/admin/restore-images', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAdminAuthHeaders(),
+          },
+          body: JSON.stringify({
+            mode: 'old_cdn_batch',
+            batchSize: 20,
+          }),
+        });
+        const data = await batchRes.json();
+        if (!batchRes.ok || !data.success) {
+          throw new Error(data.error || 'Old CDN migration batch failed');
+        }
+
+        const batchCount = Number(data.processedCount || 0);
+        const blogMigrated = Number(data.blogMigratedCount || 0);
+        if (batchCount === 0 && blogMigrated === 0) break;
+
+        totalProcessed += batchCount + blogMigrated;
+        migrated += Number(data.restoredR2 || 0) + Number(data.restoredLive || 0) + Number(data.okCdn || 0) + blogMigrated;
+        fallbackApplied += Number(data.fallbackApplied || 0);
+        remaining = Math.max(0, Number(data.totalGroups || 0) - batchCount);
+
+        if (Array.isArray(data.updatedGroups) && data.updatedGroups.length > 0) {
+          const updatedMap = new Map<string, Group>(data.updatedGroups.map((g: Group) => [g.id, g]));
+          setAdminGroups(prev => prev.map(g => updatedMap.get(g.id) || g));
+        }
+
+        setActionProgress({
+          title: 'Migrating Old Cloudflare/CDN Images to cdn.grouplinks.app',
+          current: Math.min(totalProcessed, totalOldCount),
+          total: totalOldCount,
+          statusText: `Processed ${totalProcessed}/${totalOldCount} • Saved to cdn.grouplinks.app: ${migrated} • Fallback: ${fallbackApplied}`,
+          color: 'indigo',
+        });
+
+        if (!data.hasMore) break;
+      }
+
+      await fetchAdminPage(adminPage, adminPageSize, false);
+
+      setActionProgress({
+        title: 'Old Cloudflare/CDN Image Migration Complete!',
+        current: totalOldCount,
+        total: totalOldCount,
+        statusText: `Processed ${totalProcessed} items — Saved locally: ${migrated}, Fallback: ${fallbackApplied}`,
+        color: 'emerald',
+      });
+      setBulkDeleteNotice(
+        `✅ Old CDN Migration Complete (${totalProcessed} checked): ${migrated} saved to local cdn.grouplinks.app disk, ${fallbackApplied} using clean fallback.`
+      );
+      setTimeout(() => {
+        setActionProgress(null);
+        setBulkDeleteNotice(null);
+      }, 7000);
+    } catch (err: any) {
+      setActionProgress(null);
+      alert(`Old CDN Check failed: ${err.message || 'Network error'}`);
     } finally {
       setIsRestoringAllImages(false);
     }
@@ -3283,9 +3414,20 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
                 <button
                   type="button"
+                  onClick={handleCheckAndMigrateOldCdnImages}
+                  disabled={isRestoringAllImages}
+                  title="Scan for any old Cloudflare R2 / un-migrated CDN image links not stored on local cdn.grouplinks.app disk and migrate them"
+                  className="px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Check Old CDN Images</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleRestoreAllGroupImages}
                   disabled={isRestoringAllImages}
-                  title="Recheck all group images against cdn.grouplinks.app (keep working CDN images, restore from CDN storage/live if available, or apply fallback)"
+                  title="Recheck all group images against local cdn.grouplinks.app disk (keep working local CDN images, migrate/re-scrape missing ones, or apply fallback)"
                   className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-4 h-4 text-emerald-600 dark:text-emerald-400 ${isRestoringAllImages ? 'animate-spin' : ''}`} />
@@ -3677,7 +3819,17 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                               <div className="flex items-center gap-3">
                                 <div className="relative w-9 h-9 rounded-xl overflow-hidden bg-neutral-100 dark:bg-neutral-800 shrink-0 border border-neutral-200 dark:border-neutral-700">
                                   {g.imageUrl ? (
-                                    <img src={g.imageUrl.replace(/&amp;/g, '&')} alt={g.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                                    <img
+                                      src={optimizeImageUrl(g.imageUrl, 72, 75, g.category, g.title, false)}
+                                      alt={g.title}
+                                      width={36}
+                                      height={36}
+                                      loading="lazy"
+                                      decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      onError={(e) => handleGroupImageError(e, g, false)}
+                                      className="w-full h-full object-cover"
+                                    />
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center font-bold text-neutral-400">
                                       {g.title.charAt(0)}
@@ -4395,7 +4547,17 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                               <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 rounded-lg overflow-hidden bg-neutral-100 dark:bg-neutral-800 shrink-0 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center font-bold text-neutral-400">
                                   {g.imageUrl ? (
-                                    <img src={g.imageUrl.replace(/&amp;/g, '&')} alt={g.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                                    <img
+                                      src={optimizeImageUrl(g.imageUrl, 64, 75, g.category, g.title, false)}
+                                      alt={g.title}
+                                      width={32}
+                                      height={32}
+                                      loading="lazy"
+                                      decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      onError={(e) => handleGroupImageError(e, g, false)}
+                                      className="w-full h-full object-cover"
+                                    />
                                   ) : (
                                     g.title.charAt(0)
                                   )}
@@ -7108,14 +7270,34 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                             <div>
                               <div className="text-[10px] text-neutral-500 mb-1">Original Infringing Image</div>
                               {group.originalImageUrl ? (
-                                <img src={group.originalImageUrl} alt="Original" className="w-16 h-16 rounded-xl object-cover border border-neutral-300 dark:border-neutral-700" referrerPolicy="no-referrer" />
+                                <img
+                                  src={optimizeImageUrl(group.originalImageUrl, 128, 75, group.category, group.title, false)}
+                                  alt="Original"
+                                  width={64}
+                                  height={64}
+                                  loading="lazy"
+                                  decoding="async"
+                                  onError={(e) => handleGroupImageError(e, group, false)}
+                                  className="w-16 h-16 rounded-xl object-cover border border-neutral-300 dark:border-neutral-700"
+                                  referrerPolicy="no-referrer"
+                                />
                               ) : (
                                 <span className="text-xs text-neutral-400">Not stored</span>
                               )}
                             </div>
                             <div>
                               <div className="text-[10px] text-neutral-500 mb-1">Current Fallback Icon</div>
-                              <img src={group.imageUrl} alt="Fallback" className="w-16 h-16 rounded-xl object-cover border border-neutral-300 dark:border-neutral-700" referrerPolicy="no-referrer" />
+                              <img
+                                src={optimizeImageUrl(group.imageUrl, 128, 75, group.category, group.title, false)}
+                                alt="Fallback"
+                                width={64}
+                                height={64}
+                                loading="lazy"
+                                decoding="async"
+                                onError={(e) => handleGroupImageError(e, group, false)}
+                                className="w-16 h-16 rounded-xl object-cover border border-neutral-300 dark:border-neutral-700"
+                                referrerPolicy="no-referrer"
+                              />
                             </div>
                           </div>
                         </div>

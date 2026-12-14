@@ -1873,6 +1873,8 @@ export function optimizeImageUrl(
     lower.includes('unsplash.com') ||
     lower.includes('.r2.dev') ||
     lower.includes('r2.cloudflarestorage.com') ||
+    lower.includes('imagedelivery.net') ||
+    lower.includes('cloudflare-ipfs.com') ||
     lower.includes('images.weserv.nl')
   ) {
     return getCategoryFallbackImage(category, isBanner, title);

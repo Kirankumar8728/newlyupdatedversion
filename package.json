@@ -10,12 +10,10 @@
     "lint": "NODE_OPTIONS=--max-old-space-size=1024 tsc --noEmit",
     "sitemap:generate": "node scripts/generate-sitemap.mjs",
     "sitemap": "node scripts/generate-sitemap.mjs",
-    "r2:migrate": "node scripts/download-and-upload-r2.mjs",
-    "r2:migrate:dry": "node scripts/download-and-upload-r2.mjs --dry-run"
+    "cdn:migrate": "node scripts/download-and-upload-r2.mjs",
+    "cdn:migrate:dry": "node scripts/download-and-upload-r2.mjs --dry-run"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1149.0",
-    "@aws-sdk/s3-request-presigner": "^3.1161.0",
     "@google/genai": "^2.4.0",
     "@grpc/grpc-js": "1.14.7",
     "@tailwindcss/postcss": "^4.1.14",

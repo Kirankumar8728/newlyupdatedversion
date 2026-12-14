@@ -243,18 +243,26 @@ export function resolveValidGroupImage(
   title?: string,
   isBanner: boolean = false
 ): string {
-  const cdnDomain = process.env.NEXT_PUBLIC_CDN_DOMAIN || process.env.CDN_DOMAIN || process.env.R2_PUBLIC_DOMAIN || 'cdn.grouplinks.app';
+  const cdnDomain = process.env.NEXT_PUBLIC_CDN_DOMAIN || process.env.CDN_PUBLIC_DOMAIN || process.env.CDN_DOMAIN || 'cdn.grouplinks.app';
   const isAdult = category === 'Adult / 18+';
 
   if (imageUrl && typeof imageUrl === 'string') {
     let trimmed = imageUrl.trim().replace(/&amp;/g, '&');
     if (trimmed.startsWith('//')) trimmed = `https:${trimmed}`;
+    const lower = trimmed.toLowerCase();
 
-    if (trimmed && !trimmed.includes('unsplash.com')) {
+    if (
+      trimmed &&
+      !lower.includes('unsplash.com') &&
+      !lower.includes('.r2.dev') &&
+      !lower.includes('r2.cloudflarestorage.com') &&
+      !lower.includes('imagedelivery.net') &&
+      !lower.includes('cloudflare-ipfs.com')
+    ) {
       if (isAdult) {
         // FOR ADULT GROUPS: Never stored on server disk or CDN files. 
         // Direct live platform URLs and self-contained data URIs (SVGs/small thumbnails) are allowed.
-        if (trimmed.startsWith('data:image/') || (!trimmed.includes('cdn.grouplinks.app') && !trimmed.includes('local-server') && trimmed.startsWith('http'))) {
+        if (trimmed.startsWith('data:image/') || (!lower.includes('cdn.grouplinks.app') && !lower.includes('local-server') && trimmed.startsWith('http'))) {
           return trimmed;
         }
       } else {

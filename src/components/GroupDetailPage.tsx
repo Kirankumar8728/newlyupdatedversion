@@ -259,7 +259,7 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
       }
       if (data.updatedGroup) {
         setGroup(data.updatedGroup);
-        setRescrapeNotice('✅ Group image updated & uploaded to Cloudflare R2 CDN!');
+        setRescrapeNotice('✅ Group image updated & saved to cdn.grouplinks.app!');
         setTimeout(() => setRescrapeNotice(null), 4000);
       }
     } catch (err: any) {

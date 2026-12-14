@@ -14,7 +14,6 @@ const NO_CACHE_HEADERS = {
   'Expires': '0',
   'CDN-Cache-Control': 'no-store',
   'Surrogate-Control': 'no-store',
-  'Cloudflare-CDN-Cache-Control': 'no-store',
 };
 
 export async function POST(req: NextRequest) {
@@ -82,25 +81,24 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Cache image locally / R2 in background, preserving live direct URL for resilience
+    // Store image directly on cdn.grouplinks.app in background, preserving live direct URL for resilience
     const isAdult = result?.suggestedCategory === 'Adult / 18+' || result?.isNsfw;
     const livePlatformUrl = result?.imageUrl;
 
     if (result && result.imageUrl && !result.imageUrl.startsWith('data:image/') && !result.imageUrl.includes('local-server')) {
       try {
-        const r2Res = await uploadImageToR2(result.imageUrl, result.title || 'group-icon', undefined, detectedPlatform, isAdult);
-        if (r2Res.success && r2Res.r2Url) {
-          (result as any).cachedImageUrl = r2Res.r2Url;
-          (result as any).localImageUrl = r2Res.r2Url;
-          // If R2 CDN is configured, use CDN. Otherwise, prioritize resilient live platform URL
-          if (r2Res.r2Url.startsWith('https://cdn.grouplinks.app') || !livePlatformUrl || !livePlatformUrl.startsWith('http')) {
-            result.imageUrl = r2Res.r2Url;
+        const cdnRes = await uploadImageToR2(result.imageUrl, result.title || 'group-icon', undefined, detectedPlatform, isAdult);
+        if (cdnRes.success && cdnRes.r2Url) {
+          (result as any).cachedImageUrl = cdnRes.r2Url;
+          (result as any).localImageUrl = cdnRes.r2Url;
+          if (cdnRes.r2Url.startsWith('https://cdn.grouplinks.app') || !livePlatformUrl || !livePlatformUrl.startsWith('http')) {
+            result.imageUrl = cdnRes.r2Url;
           } else {
             result.imageUrl = livePlatformUrl;
           }
         }
-      } catch (r2Err) {
-        console.warn('[ScrapeMetadata API] Upload notice:', r2Err);
+      } catch (cdnErr) {
+        console.warn('[ScrapeMetadata API] CDN store notice:', cdnErr);
       }
     }
 
