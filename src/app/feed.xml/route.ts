@@ -4,6 +4,7 @@ import { getGroups } from '@/src/lib/groups-dal';
 import { getPublishedBlogPosts } from '@/src/lib/blog-dal';
 import { getSiteUrl } from '@/src/lib/rank';
 import { getGroupUrlPath, isAdultGroup } from '@/src/utils/helpers';
+import { evaluateGroupIndexability, sanitizeDiscoverTitle } from '@/src/lib/google-quality-gate';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -94,35 +95,51 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 2. Add newest 85 active listed communities matching domain scope
+    // 2. Add newest high-quality, Discover-eligible communities matching domain scope
+    const formatPlatformLabel = (p?: string) => {
+      const key = String(p || 'community').toLowerCase();
+      const map: Record<string, string> = {
+        whatsapp: 'WhatsApp',
+        telegram: 'Telegram',
+        discord: 'Discord',
+        facebook: 'Facebook',
+        signal: 'Signal',
+        reddit: 'Reddit',
+        snapchat: 'Snapchat',
+        instagram: 'Instagram',
+      };
+      return map[key] || 'Community';
+    };
+
     const scopedGroups = allGroups
       .filter((g) => {
-        if (!g || g.isExpired || g.isActive === false) return false;
-        if (g.status && g.status !== 'approved') return false;
+        if (!g) return false;
         const adult = isAdultGroup(g);
-        return isAdultSub ? adult : !adult;
+        if (isAdultSub ? !adult : adult) return false;
+        // February 2026 Discover Core Update: only syndicate substantive, non-thin, non-clickbait listings
+        return evaluateGroupIndexability(g).discoverEligible;
       })
       .sort((a, b) => {
         const ta = new Date(a.publishedAt || a.createdAt || 0).getTime() || 0;
         const tb = new Date(b.publishedAt || b.createdAt || 0).getTime() || 0;
         return tb - ta;
       })
-      .slice(0, 85);
+      .slice(0, 60);
 
     for (const group of scopedGroups) {
       const urlPath = getGroupUrlPath(group);
       const groupUrl = `${baseUrl}${urlPath}`;
       const dateStr = group.publishedAt || group.updatedAt || group.createdAt;
       const ts = dateStr ? new Date(dateStr).getTime() : Date.now();
-      const discoverCardUrl = `${baseUrl}/api/og?type=group&id=${encodeURIComponent(group.id)}&title=${encodeURIComponent(group.title)}&platform=${encodeURIComponent(group.platform || 'other')}&category=${encodeURIComponent(group.category || 'Community')}&members=${Number(group.memberCount) || 0}`;
+      const cleanTitle = sanitizeDiscoverTitle(group.title);
+      const platformLabel = formatPlatformLabel(group.platform);
+      const discoverCardUrl = `${baseUrl}/api/og?type=group&id=${encodeURIComponent(group.id)}&title=${encodeURIComponent(cleanTitle.slice(0, 90))}&platform=${encodeURIComponent(group.platform || 'other')}&category=${encodeURIComponent(group.category || 'Community')}&members=${Number(group.memberCount) || 0}`;
 
       entries.push({
-        title: `${group.title} (${(group.platform || 'Community').toUpperCase()} Group)`,
+        title: `${cleanTitle} — ${platformLabel} Community`,
         link: groupUrl,
         guid: groupUrl,
-        description:
-          group.description?.trim() ||
-          `Join the active ${group.title} community on ${(group.platform || 'social').toUpperCase()}.`,
+        description: group.description!.trim(),
         pubDate: Number.isNaN(ts) ? Date.now() : ts,
         pubDateRfc: toRfc822(dateStr),
         category: group.category || 'Communities',

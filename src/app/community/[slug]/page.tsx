@@ -1,11 +1,11 @@
 import React, { Suspense, cache } from 'react';
 import { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { getGroupBySlug, getRelatedGroups, getGroupPopularityRank } from '@/src/lib/groups-dal';
 import { buildPageMetadata, generateGroupJsonLd, generateBreadcrumbsJsonLd } from '@/src/lib/rank';
-import { analyzeGroupContent, generateGroupFaqJsonLd } from '@/src/lib/group-content-analyzer';
+import { evaluateGroupIndexability } from '@/src/lib/google-quality-gate';
 import { GroupDetailPage } from '@/src/components/GroupDetailPage';
-import { getGroupUrlPath, categoryToSlug, getRedditDisplayTitle, getRedditCommunitySubtitle } from '@/src/utils/helpers';
+import { getGroupUrlPath, getRedditDisplayTitle, getRedditCommunitySubtitle } from '@/src/utils/helpers';
 import { SEOManager } from '@/src/lib/seo-manager';
 
 export const revalidate = 60;
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const group = await getCachedGroup(slug);
 
-  if (!group) {
+  if (!group || group.isExpired || group.isActive === false) {
     return buildPageMetadata({
       title: 'Community Not Found',
       description: 'The requested Reddit community could not be found on Group Links.',
@@ -31,6 +31,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     });
   }
 
+  const quality = evaluateGroupIndexability(group);
   const canonicalPath = getGroupUrlPath(group);
   const displayTitle = getRedditDisplayTitle(group);
   const subtitle = getRedditCommunitySubtitle(group);
@@ -38,11 +39,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   return buildPageMetadata({
     title: seo.title,
-    description: seo.description || `${subtitle}. Join active discussions, top posts, and community guidelines on Reddit.`,
+    description: seo.description || `${subtitle}. Explore active discussions and community guidelines on Reddit.`,
     imageUrl: group.imageUrl,
     pathname: canonicalPath,
     rawTitle: true,
-    keywords: group.rankKeywords || [displayTitle, subtitle, 'reddit community', 'subreddit', group.category],
+    noIndex: !quality.indexable,
   });
 }
 
@@ -50,13 +51,8 @@ export default async function CommunityPage({ params }: PageProps) {
   const { slug } = await params;
   const group = await getCachedGroup(slug);
 
-  if (!group) {
+  if (!group || group.isExpired || group.isActive === false) {
     notFound();
-  }
-
-  if (group.isExpired || group.isActive === false) {
-    const categorySlug = categoryToSlug(group.category || 'Tech & Programming');
-    redirect(`/category/${categorySlug}`);
   }
 
   const [relatedGroups, popularityRank] = await Promise.all([
@@ -64,7 +60,6 @@ export default async function CommunityPage({ params }: PageProps) {
     getGroupPopularityRank(group.id).catch(() => null),
   ]);
   const jsonLd = generateGroupJsonLd(group);
-  const faqJsonLd = generateGroupFaqJsonLd(analyzeGroupContent(group).faqs);
   const canonicalPath = getGroupUrlPath(group);
   const breadcrumbJsonLd = generateBreadcrumbsJsonLd([
     { name: 'Home', url: '/' },
@@ -82,12 +77,6 @@ export default async function CommunityPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      {faqJsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-        />
-      )}
       <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">Loading Reddit Community...</div>}>
         <GroupDetailPage
           group={group}

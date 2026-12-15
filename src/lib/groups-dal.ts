@@ -22,6 +22,7 @@ import { isAdultContentHidden, isAdultKeywordOrTag } from '@/src/lib/content-set
 import { isAdultSubdomainRequest } from '@/src/lib/subdomain';
 import { getVisibleTaxonomyCategories, resolveCategoryFromSlug } from '@/src/lib/taxonomy';
 import { maskEmail } from '@/src/utils/moderation';
+import { evaluateGroupIndexability } from '@/src/lib/google-quality-gate';
 import {
   queryGroups as getGroupsFromStore,
   getStats as getStatsFromStore,
@@ -673,6 +674,9 @@ export interface SitemapGroupEntry {
   slug: string;
   platform: string;
   category?: string;
+  region?: string;
+  language?: string;
+  description?: string;
   updatedAt?: string;
   publishedAt?: string;
   createdAt?: string;
@@ -736,7 +740,7 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
       }
 
       const sql = `
-        SELECT id, slug, platform, category, updatedAt, publishedAt, createdAt, imageUrl, title, featured, isSticky, isPromoted, customTags
+        SELECT id, slug, platform, category, region, language, description, updatedAt, publishedAt, createdAt, imageUrl, title, featured, isSticky, isPromoted, customTags
         FROM groups_dir
         ${whereCond}
         ORDER BY id ASC
@@ -744,21 +748,37 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
       `;
       const res: any = await executeWithTimeout(pool.query(sql, [safeLimit, safeOffset]), 5000);
       if (res && Array.isArray(res) && res[0] && Array.isArray(res[0])) {
-        return res[0].map((row: any) => ({
-          id: String(row.id),
-          slug: row.slug || String(row.id),
-          platform: row.platform || 'whatsapp',
-          category: row.category || undefined,
-          updatedAt: row.updatedAt || row.updated_at,
-          publishedAt: row.publishedAt || row.published_at,
-          createdAt: row.createdAt || row.created_at,
-          imageUrl: row.imageUrl || row.image_url,
-          title: row.title || 'Community',
-          featured: Boolean(row.featured ?? row.is_featured),
-          isSticky: Boolean(row.isSticky ?? row.is_sticky),
-          isPromoted: Boolean(row.isPromoted ?? row.is_promoted),
-          customTags: parseCustomTagsColumn(row.customTags ?? row.tags),
-        }));
+        return res[0]
+          .filter((row: any) =>
+            evaluateGroupIndexability({
+              id: String(row.id),
+              title: row.title,
+              description: row.description,
+              platform: row.platform,
+              category: row.category,
+              isActive: true,
+              isExpired: false,
+              status: 'approved',
+            }).indexable
+          )
+          .map((row: any) => ({
+            id: String(row.id),
+            slug: row.slug || String(row.id),
+            platform: row.platform || 'whatsapp',
+            category: row.category || undefined,
+            region: row.region || undefined,
+            language: row.language || undefined,
+            description: row.description || undefined,
+            updatedAt: row.updatedAt || row.updated_at,
+            publishedAt: row.publishedAt || row.published_at,
+            createdAt: row.createdAt || row.created_at,
+            imageUrl: row.imageUrl || row.image_url,
+            title: row.title || 'Community',
+            featured: Boolean(row.featured ?? row.is_featured),
+            isSticky: Boolean(row.isSticky ?? row.is_sticky),
+            isPromoted: Boolean(row.isPromoted ?? row.is_promoted),
+            customTags: parseCustomTagsColumn(row.customTags ?? row.tags),
+          }));
       }
     } catch {}
   }
@@ -771,7 +791,8 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
     (g as any).is_active !== false &&
     !g.isExpired &&
     g.status !== 'rejected' &&
-    (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g))
+    (onAdultSubdomain ? isAdultGroup(g) : !isAdultGroup(g)) &&
+    evaluateGroupIndexability(g).indexable
   );
   const sliced = active.slice(safeOffset, safeOffset + safeLimit);
   return sliced.map(g => ({
@@ -779,6 +800,9 @@ export async function getActiveGroupsForSitemapChunk(offset: number, limit: numb
     slug: g.slug || g.id,
     platform: g.platform || 'whatsapp',
     category: g.category,
+    region: g.region,
+    language: g.language,
+    description: g.description,
     updatedAt: g.updatedAt,
     publishedAt: g.publishedAt,
     createdAt: g.createdAt,

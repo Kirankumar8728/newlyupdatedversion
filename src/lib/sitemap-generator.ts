@@ -3,6 +3,7 @@ import { getSiteUrl } from '@/src/lib/rank';
 import { getDynamicSitemapData } from '@/src/lib/groups-dal';
 import { getPublishedBlogPosts } from '@/src/lib/blog-dal';
 import { getGroupUrlPath } from '@/src/utils/helpers';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
 
 function escapeXml(unsafe: string): string {
   if (!unsafe) return '';
@@ -137,13 +138,14 @@ export async function generateAutomatedSitemapResponse(): Promise<NextResponse> 
       }
     }
 
-    // 2. Dynamic Categories
+    // 2. Dynamic Categories (only non-empty categories pass Google thin-page gate)
     for (const cat of categories) {
+      if (!evaluateTaxonomyIndexability('category', cat.count)) continue;
       appendUrl({
         loc: `${baseUrl}/categories/${encodeURIComponent(cat.slug)}`,
         lastmod: toSafeIsoDate(cat.lastModified, nowIso),
         changefreq: 'daily',
-        priority: cat.count > 0 ? '0.85' : '0.6',
+        priority: cat.count >= 10 ? '0.85' : '0.75',
       });
     }
 
@@ -160,13 +162,14 @@ export async function generateAutomatedSitemapResponse(): Promise<NextResponse> 
       });
     }
 
-    // 4. Active Tags
+    // 4. Active Tags (minimum 3 active quality groups to prevent Scaled Content Abuse)
     for (const tag of tags) {
+      if (!evaluateTaxonomyIndexability('tag', tag.count)) continue;
       appendUrl({
         loc: `${baseUrl}/tag/${encodeURIComponent(tag.slug)}`,
         lastmod: toSafeIsoDate(tag.lastModified, nowIso),
         changefreq: 'daily',
-        priority: tag.count >= 5 ? '0.8' : tag.count >= 2 ? '0.7' : '0.6',
+        priority: tag.count >= 10 ? '0.8' : '0.7',
       });
     }
 

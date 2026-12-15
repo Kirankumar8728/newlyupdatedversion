@@ -1,6 +1,5 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, cache } from 'react';
 import { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { getGroups, getNetworkStats } from '@/src/lib/groups-dal';
 import { 
@@ -8,17 +7,21 @@ import {
   generateCollectionPageJsonLd, 
   generateBreadcrumbsJsonLd 
 } from '@/src/lib/rank';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
 import { MainAppView } from '@/src/components/MainAppView';
 import { resolveTagFromSlug, tagToSlug } from '@/src/utils/helpers';
 import { isAdultContentHidden, isAdultKeywordOrTag } from '@/src/lib/content-settings';
 import { SEOManager } from '@/src/lib/seo-manager';
-import { Layers, ArrowRight } from 'lucide-react';
 
 export const revalidate = 60;
 
 interface TagPageProps {
   params: Promise<{ slug: string }>;
 }
+
+const getCachedTagGroups = cache(async (tagName: string) => {
+  return await getGroups({ tag: tagName, limit: 60 });
+});
 
 export async function generateMetadata({ params }: TagPageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -32,22 +35,17 @@ export async function generateMetadata({ params }: TagPageProps): Promise<Metada
     });
   }
 
-  const displayTag = tagName.startsWith('#') ? tagName : `#${tagName}`;
   const canonicalSlug = tagToSlug(tagName);
   const seo = SEOManager.resolveTag(tagName);
+  const groupsResult = await getCachedTagGroups(tagName);
+  const isIndexable = evaluateTaxonomyIndexability('tag', groupsResult.total);
 
   return buildPageMetadata({
     title: seo.title,
     description: seo.description,
     pathname: `/tag/${canonicalSlug}`,
     rawTitle: true,
-    keywords: [
-      `${displayTag} groups`,
-      `${tagName} communities`,
-      `${tagName} WhatsApp groups`,
-      `${tagName} Telegram channels`,
-      `${tagName} Discord servers`,
-    ],
+    noIndex: !isIndexable,
   });
 }
 
@@ -68,7 +66,7 @@ export default async function TagPage({ params }: TagPageProps) {
   const canonicalSlug = tagToSlug(tagName);
 
   const [groupsResult, stats] = await Promise.all([
-    getGroups({ tag: tagName, limit: 60 }),
+    getCachedTagGroups(tagName),
     getNetworkStats(),
   ]);
 

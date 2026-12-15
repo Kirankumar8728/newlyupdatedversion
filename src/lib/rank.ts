@@ -133,21 +133,13 @@ export function buildPageMetadata({
   // Ensure canonical URL is always absolute and matches SITE_URL protocol/host
   const canonical = ensureAbsoluteCanonicalUrl(canonicalUrl || pathname || '');
 
-  const defaultKeywords =
-    seoSettings.defaultKeywords && seoSettings.defaultKeywords.length > 0
-      ? seoSettings.defaultKeywords
-      : [
-          'WhatsApp groups',
-          'Telegram channels',
-          'Discord servers',
-          'Signal groups',
-          'Reddit communities',
-          'Facebook groups',
-          'Snapchat groups',
-          'social discovery',
-          'group invite links',
-          'community directory',
-        ];
+  const pageKeywords = Array.from(
+    new Set(
+      (Array.isArray(keywords) ? keywords : [])
+        .map((k) => (typeof k === 'string' ? k.trim() : ''))
+        .filter(Boolean)
+    )
+  ).slice(0, 8);
 
   let fullTitle: string;
   if (rawTitle) {
@@ -175,7 +167,7 @@ export function buildPageMetadata({
       absolute: fullTitle,
     },
     description,
-    keywords: Array.from(new Set([...keywords, ...defaultKeywords])),
+    ...(pageKeywords.length > 0 ? { keywords: pageKeywords } : {}),
     alternates: {
       canonical,
     },
@@ -254,7 +246,7 @@ export function generateWebSiteJsonLd() {
 }
 
 /**
- * Generates Organization structured data using SITE_URL
+ * Generates E-E-A-T compliant Organization structured data using SITE_URL
  */
 export function generateOrganizationJsonLd() {
   const siteUrl = getSiteUrl();
@@ -262,8 +254,34 @@ export function generateOrganizationJsonLd() {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: SITE_NAME,
+    alternateName: 'GroupLinks',
     url: siteUrl,
-    logo: `${siteUrl}/logo.png`,
+    description:
+      'Moderated online directory for discovering active WhatsApp groups, Telegram channels, Discord servers, Reddit communities, and regional social hubs.',
+    logo: {
+      '@type': 'ImageObject',
+      url: `${siteUrl}/logo.png`,
+      width: 512,
+      height: 512,
+    },
+    publishingPrinciples: `${siteUrl}/editorial-standards`,
+    actionableFeedbackPolicy: `${siteUrl}/report`,
+    correctionsPolicy: `${siteUrl}/contact`,
+    privacyPolicy: `${siteUrl}/privacy`,
+    termsOfService: `${siteUrl}/terms`,
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'editorial and moderation',
+      url: `${siteUrl}/contact`,
+      availableLanguage: ['English'],
+    },
+    knowsAbout: [
+      'WhatsApp Groups',
+      'Telegram Channels',
+      'Discord Servers',
+      'Reddit Communities',
+      'Online Community Safety',
+    ],
     sameAs: [
       'https://twitter.com/grouplinks',
       'https://github.com/grouplinks',

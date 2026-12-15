@@ -3,10 +3,9 @@ import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { getGroupBySlug, getRelatedGroups, getGroupPopularityRank } from '@/src/lib/groups-dal';
 import { buildPageMetadata, generateGroupJsonLd, generateBreadcrumbsJsonLd } from '@/src/lib/rank';
-import { analyzeGroupContent, generateGroupFaqJsonLd } from '@/src/lib/group-content-analyzer';
+import { evaluateGroupIndexability } from '@/src/lib/google-quality-gate';
 import { GroupDetailPage } from '@/src/components/GroupDetailPage';
-import { getGroupUrlPath, categoryToSlug, isAdultGroup } from '@/src/utils/helpers';
-import { getContentSettings } from '@/src/lib/content-settings';
+import { getGroupUrlPath, isAdultGroup } from '@/src/utils/helpers';
 import { SEOManager } from '@/src/lib/seo-manager';
 
 // Enable Incremental Static Regeneration (ISR) so Hostinger / LiteSpeed serve pages in <30ms from cache
@@ -25,9 +24,8 @@ const getCachedGroup = cache(async (slug: string) => {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const group = await getCachedGroup(slug);
-  const settings = getContentSettings();
 
-  if (!group) {
+  if (!group || group.isExpired || group.isActive === false) {
     return buildPageMetadata({
       title: 'Group Not Found',
       description: 'The requested social community could not be found on Group Links.',
@@ -35,6 +33,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     });
   }
 
+  const quality = evaluateGroupIndexability(group);
   const canonicalPath = getGroupUrlPath(group);
   const seo = SEOManager.resolveDetail(group);
   const groupIsAdult = isAdultGroup(group);
@@ -45,12 +44,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const baseGroupDesc = (
     group.description?.trim() ||
-    `Join the verified ${group.title} community on ${group.platform.toUpperCase()}.`
+    `Explore ${group.title} on ${group.platform.toUpperCase()}.`
   );
-  const shareClosingLine = 'Find the Best and Active Groups of Telegram and More on this Website.';
-  const socialShareDescription = baseGroupDesc.includes(shareClosingLine)
-    ? baseGroupDesc
-    : `${baseGroupDesc} ${shareClosingLine}`;
+  const socialShareDescription = baseGroupDesc.slice(0, 220);
 
   const baseOrigin = groupIsAdult ? 'https://adult.grouplinks.app' : 'https://grouplinks.app';
   const discoverCardUrl = `${baseOrigin}/api/og?type=group&id=${encodeURIComponent(group.id)}&title=${encodeURIComponent(group.title.slice(0, 90))}&platform=${encodeURIComponent(group.platform || 'other')}&category=${encodeURIComponent(group.category || 'Community')}&members=${Number(group.memberCount) || 0}`;
@@ -62,7 +58,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     pathname: canonicalPath,
     type: 'article',
     rawTitle: true,
-    keywords: group.rankKeywords || [group.title, `${group.platform} group`, group.category],
+    noIndex: !quality.indexable,
   });
 
   const ogImages: Array<{ url: string; width?: number; height?: number; alt: string }> = [
@@ -122,9 +118,9 @@ export default async function GroupPage({ params }: PageProps) {
   const isAdultSub = await (await import('@/src/lib/subdomain')).isAdultSubdomainRequest();
   const groupIsAdult = group ? isAdultGroup(group) : false;
 
+  // Return genuine HTTP 404 for missing or expired listings to prevent Google soft-404 crawl traps
   if (!group || group.isExpired || group.isActive === false) {
-    const categorySlug = group ? categoryToSlug(group.category || 'Tech & Programming') : 'all';
-    redirect(`/category/${categorySlug}?notice=expired`);
+    notFound();
   }
 
   if (groupIsAdult && !isAdultSub) {
@@ -139,8 +135,6 @@ export default async function GroupPage({ params }: PageProps) {
     getGroupPopularityRank(group.id).catch(() => null),
   ]);
   const jsonLd = generateGroupJsonLd(group);
-  const contentAnalysis = analyzeGroupContent(group);
-  const faqJsonLd = generateGroupFaqJsonLd(contentAnalysis.faqs);
   const canonicalPath = getGroupUrlPath(group);
   const breadcrumbJsonLd = generateBreadcrumbsJsonLd(
     groupIsAdult
@@ -165,12 +159,6 @@ export default async function GroupPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      {faqJsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-        />
-      )}
       <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">Loading Community...</div>}>
         <GroupDetailPage
           group={group}

@@ -10,6 +10,7 @@ import {
   languageToSlug,
   getGroupUrlPath,
 } from '@/src/utils/helpers';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -263,36 +264,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  // 2. Dynamic Category Hubs (Canonical /categories/[slug], strictly excluding Adult 18+ on main domain)
-  const categoryEntries: MetadataRoute.Sitemap = getVisibleTaxonomyCategories().map((cat) => ({
-    url: `${baseUrl}/categories/${cat.slug}`,
-    lastModified: now,
-    changeFrequency: 'daily',
-    priority: 0.85,
-  }));
-
-  // 3. Dynamic Country / Region Hubs
-  const countryEntries: MetadataRoute.Sitemap = REGIONS.map((country) => ({
-    url: `${baseUrl}/country/${countryToSlug(country)}`,
-    lastModified: now,
-    changeFrequency: 'daily',
-    priority: 0.80,
-  }));
-
-  // 4. Dynamic Language Hubs
-  const languageEntries: MetadataRoute.Sitemap = LANGUAGES.map((lang) => ({
-    url: `${baseUrl}/language/${languageToSlug(lang)}`,
-    lastModified: now,
-    changeFrequency: 'daily',
-    priority: 0.80,
-  }));
-
-  // 5. Dynamic Active Groups & Tags (Safe Mode Filtered)
+  // 2. Dynamic Active Quality Groups + Taxonomy Counts (Google Core & Spam Quality Gate)
   let groupEntries: MetadataRoute.Sitemap = [];
   let tagEntries: MetadataRoute.Sitemap = [];
+  const countryCounts = new Map<string, number>();
+  const languageCounts = new Map<string, number>();
+  const tagCounts = new Map<string, number>();
+
   try {
     const activeGroups = await getActiveGroupsForSitemapChunk(0, 20000);
-    const uniqueTags = new Set<string>();
 
     groupEntries = activeGroups.map((group) => {
       const canonicalPath = getGroupUrlPath(group as any);
@@ -300,12 +280,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       const parsedDate = lastModDate ? new Date(lastModDate) : now;
       const validDate = isNaN(parsedDate.getTime()) ? now : parsedDate;
 
+      if (group.region) {
+        const key = group.region.trim().toLowerCase();
+        countryCounts.set(key, (countryCounts.get(key) || 0) + 1);
+      }
+      if (group.language) {
+        const key = group.language.trim().toLowerCase();
+        languageCounts.set(key, (languageCounts.get(key) || 0) + 1);
+      }
       if (group.customTags && Array.isArray(group.customTags)) {
         for (const t of group.customTags) {
           if (t && t.trim()) {
             const cleanTag = t.trim().replace(/^#+/, '').toLowerCase();
             if (cleanTag && !ADULT_TAG_BLOCKLIST.has(cleanTag)) {
-              uniqueTags.add(cleanTag);
+              tagCounts.set(cleanTag, (tagCounts.get(cleanTag) || 0) + 1);
             }
           }
         }
@@ -319,15 +307,46 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       };
     });
 
-    tagEntries = Array.from(uniqueTags).map((tag) => ({
-      url: `${baseUrl}/tag/${encodeURIComponent(tag.toLowerCase().replace(/\s+/g, '-'))}`,
+    // Only submit tag pages with >= 3 quality active groups (prevents Scaled Content Abuse)
+    tagEntries = Array.from(tagCounts.entries())
+      .filter(([, count]) => evaluateTaxonomyIndexability('tag', count))
+      .map(([tag, count]) => ({
+        url: `${baseUrl}/tag/${encodeURIComponent(tag.toLowerCase().replace(/\s+/g, '-'))}`,
+        lastModified: now,
+        changeFrequency: 'daily',
+        priority: count >= 10 ? 0.80 : 0.70,
+      }));
+  } catch (err) {
+    console.warn('[Sitemap Notice] Dynamic group lookup fallback:', err);
+  }
+
+  // 3. Dynamic Category Hubs (Canonical /categories/[slug], strictly excluding Adult 18+ on main domain)
+  const categoryEntries: MetadataRoute.Sitemap = getVisibleTaxonomyCategories().map((cat) => ({
+    url: `${baseUrl}/categories/${cat.slug}`,
+    lastModified: now,
+    changeFrequency: 'daily',
+    priority: 0.85,
+  }));
+
+  // 4. Dynamic Country / Region Hubs (only hubs with >= 3 quality active groups)
+  const countryEntries: MetadataRoute.Sitemap = REGIONS
+    .filter((country) => evaluateTaxonomyIndexability('country', countryCounts.get(country.toLowerCase()) || 0))
+    .map((country) => ({
+      url: `${baseUrl}/country/${countryToSlug(country)}`,
       lastModified: now,
       changeFrequency: 'daily',
       priority: 0.80,
     }));
-  } catch (err) {
-    console.warn('[Sitemap Notice] Dynamic group lookup fallback:', err);
-  }
+
+  // 5. Dynamic Language Hubs (only hubs with >= 3 quality active groups)
+  const languageEntries: MetadataRoute.Sitemap = LANGUAGES
+    .filter((lang) => evaluateTaxonomyIndexability('language', languageCounts.get(lang.toLowerCase()) || 0))
+    .map((lang) => ({
+      url: `${baseUrl}/language/${languageToSlug(lang)}`,
+      lastModified: now,
+      changeFrequency: 'daily',
+      priority: 0.80,
+    }));
 
   // 6. Dynamic Published Blog Posts (/blog/[slug]) — main domain only
   let blogEntries: MetadataRoute.Sitemap = [];

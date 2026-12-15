@@ -857,30 +857,32 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
               </div>
             ) : null}
 
-            {/* Original, Plagiarism-Free Editorial Overview & Safety Guide */}
+            {/* Factual Community Details & Platform Safety Tips */}
             <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Community Editorial Overview</span>
+                  <span>Directory Snapshot &amp; Safety</span>
                 </h3>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Plagiarism-Free Verified · {contentAnalysis.originality.score}/100</span>
-                </span>
+                {group.verified && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Verified Listing</span>
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-3 text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
-                {contentAnalysis.deepOverview.map((paragraph, pIdx) => (
-                  <p key={pIdx}>{paragraph}</p>
-                ))}
-              </div>
+              {contentAnalysis.deepOverview.length > 0 && (
+                <p className="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                  {contentAnalysis.deepOverview[0]}
+                </p>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-neutral-200/70 dark:border-neutral-800">
                 <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/70 dark:border-neutral-700/60 space-y-2">
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700 dark:text-neutral-200 flex items-center gap-1.5">
                     <Award className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>Key Community Highlights</span>
+                    <span>Listing Facts</span>
                   </h4>
                   <ul className="space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300">
                     {contentAnalysis.highlights.map((item, hIdx) => (
@@ -907,33 +909,6 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
                   </ul>
                 </div>
               </div>
-
-              {/* Frequently Asked Questions */}
-              <div className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800 space-y-2.5">
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700 dark:text-neutral-200 flex items-center gap-1.5">
-                  <HelpCircle className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Frequently Asked Questions</span>
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {contentAnalysis.faqs.map((faq, fIdx) => (
-                    <div
-                      key={fIdx}
-                      className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200/70 dark:border-neutral-700/50 space-y-1"
-                    >
-                      <h5 className="text-xs font-bold text-neutral-900 dark:text-white leading-snug">
-                        {faq.question}
-                      </h5>
-                      <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                        {faq.answer}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                {contentAnalysis.originality.summary}
-              </p>
             </div>
 
             {/* Publication Date & Author Attribution */}
@@ -1055,7 +1030,7 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
                 <a
                   href={group.url}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="sponsored ugc nofollow noopener noreferrer"
                   onClick={() => {
                     fetch(`/api/groups/${group.id}/join`, { method: 'POST' }).catch(() => {});
                   }}

@@ -11,6 +11,7 @@ import {
   tagToSlug,
   isAdultGroup,
 } from '@/src/utils/helpers';
+import { evaluateGroupIndexability } from '@/src/lib/google-quality-gate';
 
 const PING_TIMEOUT_MS = 3500;
 
@@ -224,6 +225,11 @@ export async function notifySearchEnginesNewGroup(group: Partial<Group>): Promis
       return;
     }
 
+    // Only notify external search engines when the listing passes Google's quality gate
+    if (!evaluateGroupIndexability(group).indexable) {
+      return;
+    }
+
     const adult = isAdultGroup(group as Group);
     const origin = adult
       ? 'https://adult.grouplinks.app'
@@ -288,6 +294,7 @@ export async function notifySearchEnginesBatch(groups: Partial<Group>[]): Promis
 
     for (const g of groups) {
       if (!g || (!g.slug && !g.id)) continue;
+      if (!evaluateGroupIndexability(g).indexable) continue;
       const adult = isAdultGroup(g as Group);
       const path = getGroupUrlPath(g as Group);
       if (adult) adultUrls.push(`${adultOrigin}${path}`);

@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, cache } from 'react';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getGroups, getNetworkStats } from '@/src/lib/groups-dal';
@@ -7,19 +7,21 @@ import {
   generateCollectionPageJsonLd, 
   generateBreadcrumbsJsonLd 
 } from '@/src/lib/rank';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
 import { MainAppView } from '@/src/components/MainAppView';
-import { REGIONS, resolveCountryFromSlug, countryToSlug } from '@/src/utils/helpers';
+import { resolveCountryFromSlug, countryToSlug } from '@/src/utils/helpers';
 import { Region } from '@/src/types';
 import { SEOManager } from '@/src/lib/seo-manager';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const revalidate = 60;
 
 interface CountryPageProps {
   params: Promise<{ slug: string }>;
 }
 
-
+const getCachedCountryGroups = cache(async (country: Region) => {
+  return await getGroups({ region: country, limit: 20, pageSize: 20, cardFieldsOnly: true });
+});
 
 export async function generateMetadata({ params }: CountryPageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -35,20 +37,15 @@ export async function generateMetadata({ params }: CountryPageProps): Promise<Me
 
   const canonicalSlug = countryToSlug(country);
   const seo = SEOManager.resolveCountry(country);
+  const groupsResult = await getCachedCountryGroups(country as Region);
+  const isIndexable = evaluateTaxonomyIndexability('country', groupsResult.total);
 
   return buildPageMetadata({
     title: seo.title,
     description: seo.description,
     pathname: `/country/${canonicalSlug}`,
     rawTitle: true,
-    keywords: [
-      `${country} groups`,
-      `${country} communities`,
-      `${country} WhatsApp group links`,
-      `${country} Telegram channels`,
-      `${country} Discord servers`,
-      `${country} local chats`,
-    ],
+    noIndex: !isIndexable,
   });
 }
 
@@ -63,7 +60,7 @@ export default async function CountryPage({ params }: CountryPageProps) {
   const canonicalSlug = countryToSlug(country);
 
   const [groupsResult, stats] = await Promise.all([
-    getGroups({ region: country as Region, limit: 20, pageSize: 20, cardFieldsOnly: true }),
+    getCachedCountryGroups(country as Region),
     getNetworkStats(),
   ]);
 

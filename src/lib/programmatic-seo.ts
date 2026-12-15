@@ -2,12 +2,13 @@ import { Group, Platform, Category } from '@/src/types';
 import { getSiteUrl } from '@/src/lib/rank';
 import { SEOManager } from '@/src/lib/seo-manager';
 import { getSeoSettings } from '@/src/lib/seo-settings';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
+import { getGroupUrlPath } from '@/src/utils/helpers';
 import { 
   PLATFORM_DISPLAY_NAMES, 
   PLATFORM_CANONICAL_HUBS, 
   CategoryDefinition,
   CATEGORY_BY_NAME,
-  CATEGORY_BY_SLUG 
 } from '@/src/lib/taxonomy';
 
 export const CURRENT_YEAR = new Date().getFullYear();
@@ -39,15 +40,14 @@ export function getPlatformHubCopy(
   const platformName = PLATFORM_DISPLAY_NAMES[platform] || 'Community';
   const totalCount = groups.length;
   const totalMembers = groups.reduce((acc, g) => acc + (g.memberCount || 0), 0);
-  const formattedMembers = totalMembers > 0 ? totalMembers.toLocaleString() : '10,000+';
+  const memberFragment = totalMembers > 0 ? ` representing ${totalMembers.toLocaleString()} reported members` : '';
 
   return {
     h1: `Active ${platformName} Directory (${CURRENT_YEAR})`,
-    badge: 'Verified Daily • Real-Time Links',
+    badge: 'Community Moderated • Live Directory',
     introParagraphs: [
-      `Welcome to the verified ${platformName} directory on GroupLinks. Explore ${totalCount} active communities with over ${formattedMembers} members across top categories including Crypto, Gaming, Movies, Technology, Business, and Study.`,
-      `Every ${platformName} invite link in our registry undergoes automated health checks and community verification to guarantee zero spam, active member engagement, and valid access tokens.`,
-      `Use our real-time filters to discover groups by topic, spoken language, member range, or region, and join communities with a single click.`
+      `Browse ${totalCount} active ${platformName} communities${memberFragment} across Technology, Gaming, Education, Business, Movies, and regional topics on GroupLinks.`,
+      `Invite links are monitored for connectivity and community reports so you can evaluate real member engagement before joining.`,
     ],
     totalGroupsCount: totalCount,
     totalMembersCount: totalMembers,
@@ -65,15 +65,14 @@ export function getCategoryHubCopy(
   const categoryName = catDef ? catDef.name : category;
   const totalCount = groups.length;
   const totalMembers = groups.reduce((acc, g) => acc + (g.memberCount || 0), 0);
-  const formattedMembers = totalMembers > 0 ? totalMembers.toLocaleString() : '15,000+';
+  const memberFragment = totalMembers > 0 ? ` with ${totalMembers.toLocaleString()} reported members` : '';
 
   return {
-    h1: `Best ${categoryName} Groups & Communities (${CURRENT_YEAR})`,
-    badge: 'Multi-Platform • Verified Links',
+    h1: `${categoryName} Groups & Communities`,
+    badge: 'Multi-Platform Directory',
     introParagraphs: [
-      `Welcome to the verified ${categoryName} directory on GroupLinks. Explore ${totalCount} active communities with over ${formattedMembers} members across WhatsApp, Telegram, Discord, Reddit, Signal, and Facebook.`,
-      `Whether you are looking for breaking news, expert discussions, study materials, or community networking in ${categoryName}, our curated directory connects you with high-quality, verified chat groups.`,
-      `Filter by platform, language, or country to find your ideal group and start engaging with passionate members worldwide.`
+      `Explore ${totalCount} active ${categoryName} communities${memberFragment} across WhatsApp, Telegram, Discord, Reddit, Signal, and Facebook.`,
+      `Filter by platform, language, or region to find active discussions that match your interests.`,
     ],
     totalGroupsCount: totalCount,
     totalMembersCount: totalMembers,
@@ -92,15 +91,14 @@ export function getExploreHubCopy(
   const categoryName = categoryDef.name;
   const totalCount = groups.length;
   const totalMembers = groups.reduce((acc, g) => acc + (g.memberCount || 0), 0);
-  const formattedMembers = totalMembers > 0 ? totalMembers.toLocaleString() : '5,000+';
+  const memberFragment = totalMembers > 0 ? ` (${totalMembers.toLocaleString()} reported members)` : '';
 
   return {
-    h1: `Active ${categoryName} ${platformName} Links (${CURRENT_YEAR})`,
-    badge: '100% Verified • Updated Daily',
+    h1: `${categoryName} ${platformName} Directory`,
+    badge: 'Updated Daily',
     introParagraphs: [
-      `Welcome to the verified ${categoryName} directory for ${platformName} on GroupLinks. Explore ${totalCount} active communities with over ${formattedMembers} members. Verified daily.`,
-      `Find active ${platformName} channels and discussion groups dedicated exclusively to ${categoryName}. From beginner tips to advanced discussions, connect directly with verified members.`,
-      `All links feature direct instant-join buttons and real-time member metrics to help you join the most active communities today.`
+      `Browse ${totalCount} active ${categoryName} ${platformName} communities${memberFragment} on GroupLinks.`,
+      `Compare group descriptions, spoken languages, and community ratings before opening an external invite link.`,
     ],
     totalGroupsCount: totalCount,
     totalMembersCount: totalMembers,
@@ -163,8 +161,10 @@ export function buildExploreHubMetadata(
   const categoryName = categoryDef.name;
   const canonicalExploreSlug = `${platform}-${categoryDef.slug}`;
   const seoSettings = getSeoSettings();
-  // Rank ALL active groups & hubs — never suppress valid hubs for low count / thin thresholds
-  const isIndexed = activeCount > 0;
+  // Enforce Google Scaled Content Abuse threshold for programmatic platform×category hubs
+  const isIndexed = evaluateTaxonomyIndexability('explore', activeCount, {
+    minExploreCount: seoSettings.exploreMinIndexCount,
+  });
   const resolved = SEOManager.resolveExplore(platform, categoryName, activeCount, seoSettings);
 
   return {
@@ -173,12 +173,6 @@ export function buildExploreHubMetadata(
     pathname: `/explore/${canonicalExploreSlug}`,
     noIndex: !isIndexed,
     canonicalUrl: `${getSiteUrl().replace(/\/+$/, '')}/explore/${canonicalExploreSlug}`,
-    keywords: [
-      `${categoryName} ${platformName} links`,
-      `${platformName} ${categoryName} groups`,
-      `active ${categoryName} channels`,
-      `join ${categoryName} on ${platformName}`
-    ],
   };
 }
 
@@ -206,7 +200,7 @@ export function generateItemListJsonLd(
       position: index + 1,
       name: group.title,
       description: group.metaDescription || group.description,
-      url: `${baseUrl}/${group.slug || group.id}`,
+      url: `${baseUrl}${getGroupUrlPath(group)}`,
       image: group.imageUrl,
     })),
   };

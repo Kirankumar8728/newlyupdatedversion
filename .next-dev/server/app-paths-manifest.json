@@ -1,4 +1,8 @@
 {
+  "/robots.txt/route": "app/robots.txt/route.js",
+  "/api/sitemap/route": "app/api/sitemap/route.js",
+  "/feed.xml/route": "app/feed.xml/route.js",
   "/page": "app/page.js",
-  "/kiran8728/page": "app/kiran8728/page.js"
+  "/search/page": "app/search/page.js",
+  "/group/[slug]/page": "app/group/[slug]/page.js"
 }

@@ -21,6 +21,14 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
     '/direct-pay',
     '/join',
     '/rules',
+    '/search',
+    '/submit-group',
+    '/ad',
+    '/*?q=',
+    '/*?search=',
+    '/*?sort=',
+    '/*?page=',
+    '/*?notice=',
   ];
 
   const allowedPublicAssets = [
@@ -62,35 +70,15 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
           'WhatsApp',
           'TelegramBot',
           'Discordbot',
-          'GPTBot',
-          'ChatGPT-User',
-          'Google-Extended',
-          'PerplexityBot',
-          'ClaudeBot',
-          'Anthropic-AI',
-          'CCBot',
-          'cohere-ai',
-          'Bytespider',
         ],
         allow: allowedPublicAssets,
         disallow: disallowedPaths,
       },
     ],
-    sitemap: isAdultSub
-      ? [
-          `${baseUrl}/sitemap.xml`,
-          `${baseUrl}/api/sitemap`,
-          `${baseUrl}/api/sitemap.xml`,
-        ]
-      : [
-          `${baseUrl}/sitemap.xml`,
-          `${baseUrl}/api/sitemap`,
-          `${baseUrl}/api/sitemap.xml`,
-          `${baseUrl}/sitemap-index.xml`,
-          `${baseUrl}/sitemaps/core/sitemap.xml`,
-          `${baseUrl}/sitemaps/categories/sitemap.xml`,
-          `${baseUrl}/sitemaps/groups/sitemap/0.xml`,
-        ],
+    sitemap: [
+      `${baseUrl}/sitemap.xml`,
+      `${baseUrl}/api/sitemap`,
+    ],
     host: baseUrl,
   };
 }

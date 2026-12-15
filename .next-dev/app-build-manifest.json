@@ -1,9 +1,9 @@
 {
   "pages": {
-    "/api/admin/restore-images/route": [
+    "/robots.txt/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/admin/restore-images/route.js"
+      "static/chunks/app/robots.txt/route.js"
     ],
     "/global-error": [
       "static/chunks/webpack.js",
@@ -31,10 +31,25 @@
       "static/chunks/main-app.js",
       "static/chunks/app/page.js"
     ],
-    "/kiran8728/page": [
+    "/search/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/kiran8728/page.js"
+      "static/chunks/app/search/page.js"
+    ],
+    "/group/[slug]/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/group/[slug]/page.js"
+    ],
+    "/api/sitemap/route": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/api/sitemap/route.js"
+    ],
+    "/feed.xml/route": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/feed.xml/route.js"
     ]
   }
 }

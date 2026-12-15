@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, cache } from 'react';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getGroups, getNetworkStats } from '@/src/lib/groups-dal';
@@ -7,19 +7,21 @@ import {
   generateCollectionPageJsonLd, 
   generateBreadcrumbsJsonLd 
 } from '@/src/lib/rank';
+import { evaluateTaxonomyIndexability } from '@/src/lib/google-quality-gate';
 import { MainAppView } from '@/src/components/MainAppView';
-import { LANGUAGES, resolveLanguageFromSlug, languageToSlug } from '@/src/utils/helpers';
+import { resolveLanguageFromSlug, languageToSlug } from '@/src/utils/helpers';
 import { Language } from '@/src/types';
 import { SEOManager } from '@/src/lib/seo-manager';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const revalidate = 60;
 
 interface LanguagePageProps {
   params: Promise<{ slug: string }>;
 }
 
-
+const getCachedLanguageGroups = cache(async (language: Language) => {
+  return await getGroups({ language, limit: 20, pageSize: 20, cardFieldsOnly: true });
+});
 
 export async function generateMetadata({ params }: LanguagePageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -35,20 +37,15 @@ export async function generateMetadata({ params }: LanguagePageProps): Promise<M
 
   const canonicalSlug = languageToSlug(language);
   const seo = SEOManager.resolveLanguage(language);
+  const groupsResult = await getCachedLanguageGroups(language as Language);
+  const isIndexable = evaluateTaxonomyIndexability('language', groupsResult.total);
 
   return buildPageMetadata({
     title: seo.title,
     description: seo.description,
     pathname: `/language/${canonicalSlug}`,
     rawTitle: true,
-    keywords: [
-      `${language} groups`,
-      `${language} communities`,
-      `${language} WhatsApp group links`,
-      `${language} Telegram channels`,
-      `${language} Discord servers`,
-      `${language} chat groups`,
-    ],
+    noIndex: !isIndexable,
   });
 }
 
@@ -63,7 +60,7 @@ export default async function LanguagePage({ params }: LanguagePageProps) {
   const canonicalSlug = languageToSlug(language);
 
   const [groupsResult, stats] = await Promise.all([
-    getGroups({ language: language as Language, limit: 20, pageSize: 20, cardFieldsOnly: true }),
+    getCachedLanguageGroups(language as Language),
     getNetworkStats(),
   ]);
 
