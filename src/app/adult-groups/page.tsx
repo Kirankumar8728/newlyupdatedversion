@@ -14,21 +14,29 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function generateMetadata(): Promise<Metadata> {
-  return buildPageMetadata({
+  const adultOrigin = 'https://adult.grouplinks.app';
+  const meta = buildPageMetadata({
     title: 'Adult 18+ Groups Directory | adult.grouplinks.app',
     description:
       'Browse verified adult 18+ group invite links across WhatsApp, Telegram, Discord, and more exclusively on adult.grouplinks.app.',
     pathname: '/',
     rawTitle: true,
-    keywords: [
-      'adult groups',
-      '18+ groups directory',
-      'nsfw group links',
-      'verified adult communities',
-      'adult whatsapp groups',
-      'adult telegram channels',
-    ],
   });
+
+  return {
+    ...meta,
+    alternates: {
+      ...(meta.alternates || {}),
+      canonical: adultOrigin,
+    },
+    openGraph: meta.openGraph
+      ? {
+          ...meta.openGraph,
+          url: adultOrigin,
+          siteName: 'Adult Group Links (18+)',
+        }
+      : undefined,
+  };
 }
 
 export default async function AdultGroupsPage() {

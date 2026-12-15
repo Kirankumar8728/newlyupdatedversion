@@ -339,6 +339,12 @@ export function MainAppView({
       queryParams.set('pageSize', '25');
 
       const isAdultContext = filters.category === 'Adult / 18+' || Boolean(filters.showAdultOnly);
+      if (typeof window !== 'undefined') {
+        const currentParams = new URLSearchParams(window.location.search);
+        if (currentParams.get('subdomain') === 'adult') {
+          queryParams.set('subdomain', 'adult');
+        }
+      }
       const res = await fetch(`/api/groups?${queryParams.toString()}`, { cache: 'no-store' });
       
       if (res.status === 429) {

@@ -1,24 +1,118 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type { Group } from '../types';
 
-// Only default to /tmp on strictly read-only serverless runtimes (Vercel); on Hostinger/VPS production use persistent process.cwd()/.data AND parent ../.grouplinks-data (which survives GitHub redeployments)
+// Only default to /tmp on strictly read-only serverless runtimes (Vercel); on Hostinger/VPS production use persistent process.cwd()/.data, parent ../.grouplinks-data, AND $HOME/.grouplinks-data (which survive GitHub redeployments)
 const isServerless = process.env.VERCEL === '1';
 const CWD_DATA_DIR = path.join(process.cwd(), '.data');
 const PARENT_PERSISTENT_DIR_1 = path.resolve(process.cwd(), '..', '.grouplinks-data');
 const PARENT_PERSISTENT_DIR_2 = path.resolve(process.cwd(), '..', '..', '.grouplinks-data');
+const HOME_PERSISTENT_DIR = (() => {
+  try {
+    const home = os.homedir();
+    return home ? path.join(home, '.grouplinks-data') : '';
+  } catch {
+    return '';
+  }
+})();
 const TMP_DATA_DIR = path.join('/tmp', '.data');
 const DATA_DIR = isServerless ? TMP_DATA_DIR : CWD_DATA_DIR;
 const GROUPS_FILE = path.join(DATA_DIR, 'nexus-groups.json');
+const AISTUDIO_PREVIEW_FILE = path.join(DATA_DIR, 'aistudio-preview-groups.json');
+const AISTUDIO_PREVIEW_LIMIT = 20;
 const REPORTS_FILE = path.join(DATA_DIR, 'nexus-reports.json');
 const KEYWORDS_FILE = path.join(DATA_DIR, 'nexus-keywords.json');
 
+/**
+ * Returns true ONLY while editing/previewing inside AI Studio.
+ * On Hostinger or any production deployment, returns false so all 15,000+ groups load normally.
+ */
+export function isAiStudioPreviewMode(): boolean {
+  if (process.env.FORCE_FULL_GROUPS === 'true') return false;
+  const appUrl = String(process.env.APP_URL || '').toLowerCase();
+  return Boolean(
+    process.env.APPLET_ID ||
+    appUrl.includes('ais-dev-') ||
+    appUrl.includes('ais-pre-')
+  );
+}
+
+function isAdultRecord(g: Group | null | undefined): boolean {
+  if (!g) return false;
+  if (g.isNsfw) return true;
+  const cat = String(g.category || '').trim().toLowerCase();
+  return ['adult / 18+', 'adult', '18+', 'nsfw', 'adult / nsfw', 'adult 18+'].includes(cat);
+}
+
+/**
+ * Picks up to 20 diverse, active, high-quality groups across platforms (15 main + 5 adult)
+ * for lightweight AI Studio editing so both grouplinks.app and adult.grouplinks.app preview cleanly.
+ */
+function pickDiversePreviewGroups(allGroups: Group[], limit = AISTUDIO_PREVIEW_LIMIT): Group[] {
+  const active = allGroups.filter(
+    (g) => g && g.isActive !== false && !g.isExpired && g.status !== 'rejected'
+  );
+  const pool = active.length >= limit ? active : allGroups.filter(Boolean);
+
+  const pickByPlatform = (subset: Group[], maxCount: number, seenIds: Set<string>): Group[] => {
+    const byPlatform = new Map<string, Group[]>();
+    for (const g of subset) {
+      const plat = String(g.platform || 'other').toLowerCase();
+      const list = byPlatform.get(plat) || [];
+      list.push(g);
+      byPlatform.set(plat, list);
+    }
+    for (const list of byPlatform.values()) {
+      list.sort((a, b) => {
+        const scoreA = (a.verified ? 2 : 0) + ((a.description || '').trim().length >= 60 ? 2 : 0) + (a.featured ? 1 : 0);
+        const scoreB = (b.verified ? 2 : 0) + ((b.description || '').trim().length >= 60 ? 2 : 0) + (b.featured ? 1 : 0);
+        return scoreB - scoreA;
+      });
+    }
+    const picked: Group[] = [];
+    const platformKeys = Array.from(byPlatform.keys());
+    let round = 0;
+    while (picked.length < maxCount && platformKeys.length > 0) {
+      let addedInRound = false;
+      for (const key of platformKeys) {
+        if (picked.length >= maxCount) break;
+        const list = byPlatform.get(key) || [];
+        if (round < list.length) {
+          const candidate = list[round];
+          if (candidate && !seenIds.has(candidate.id)) {
+            seenIds.add(candidate.id);
+            picked.push(candidate);
+            addedInRound = true;
+          }
+        }
+      }
+      if (!addedInRound) break;
+      round++;
+    }
+    return picked;
+  };
+
+  const seenIds = new Set<string>();
+  const adultPool = pool.filter((g) => isAdultRecord(g));
+  const mainPool = pool.filter((g) => !isAdultRecord(g));
+
+  const adultTarget = Math.min(5, adultPool.length);
+  const mainTarget = Math.max(0, limit - adultTarget);
+
+  const pickedMain = pickByPlatform(mainPool, mainTarget, seenIds);
+  const pickedAdult = pickByPlatform(adultPool, adultTarget, seenIds);
+
+  return [...pickedMain, ...pickedAdult].slice(0, limit);
+}
+
 function getPersistentCandidateFiles(): string[] {
   const cwd = process.cwd();
-  return [
+  const candidates = [
     path.join(CWD_DATA_DIR, 'nexus-groups.json'),
     path.join(PARENT_PERSISTENT_DIR_1, 'nexus-groups.json'),
     path.join(PARENT_PERSISTENT_DIR_2, 'nexus-groups.json'),
+    ...(HOME_PERSISTENT_DIR ? [path.join(HOME_PERSISTENT_DIR, 'nexus-groups.json')] : []),
     path.resolve(cwd, '..', 'grouplinks.app', '.data', 'nexus-groups.json'),
     path.resolve(cwd, '..', 'grouplinks.app', 'public_html', '.data', 'nexus-groups.json'),
     path.resolve(cwd, '..', '..', 'grouplinks.app', '.data', 'nexus-groups.json'),
@@ -26,6 +120,7 @@ function getPersistentCandidateFiles(): string[] {
     path.resolve(cwd, '..', '..', '..', 'domains', 'grouplinks.app', 'public_html', '.data', 'nexus-groups.json'),
     path.join(TMP_DATA_DIR, 'nexus-groups.json'),
   ];
+  return Array.from(new Set(candidates));
 }
 
 function getBundledBackupCandidateFiles(): string[] {
@@ -50,34 +145,58 @@ function getBundledBackupCandidateFiles(): string[] {
   return candidates;
 }
 
+/**
+ * Resolves the authoritative groups file to read.
+ *
+ * CRITICAL DEPLOY SAFETY:
+ * - Tier 1 (Live Persistent Storage) ALWAYS takes priority over the static bundled backup!
+ *   Previously, comparing bundled backup mtime against live persistent files caused every GitHub
+ *   deploy (which extracts the static backup with a brand-new mtime) to overwrite newly added
+ *   production groups on Hostinger.
+ * - Tier 2 (Bundled Master Backup) is ONLY used as a last-resort bootstrap when NO live persistent
+ *   file with real data (>= 100 KB) exists on the server.
+ */
 function resolveGroupsReadFile(): string | null {
-  const candidates = [
-    ...getPersistentCandidateFiles(),
-    ...getBundledBackupCandidateFiles(),
-  ];
-  let bestFile: string | null = null;
-  let bestSize = 0;
-  let bestMtime = 0;
+  const pickBestFromList = (files: string[]): { file: string | null; size: number } => {
+    let bestFile: string | null = null;
+    let bestSize = 0;
+    let bestMtime = 0;
 
-  for (const file of candidates) {
-    try {
-      if (fs.existsSync(file)) {
-        const stat = fs.statSync(file);
-        if (stat.size > 100) {
-          // If the current bestFile is a tiny/reset file (< 100 KB, e.g. 1 group after a git reset) and this candidate has a full dataset (> 500 KB), always prefer the full dataset
-          const isCandidateMuchLarger = stat.size > bestSize * 2 && bestSize < 500_000;
-          const isComparableSizeAndNewer = stat.size >= bestSize * 0.7 && stat.mtimeMs > bestMtime;
-          if (!bestFile || isCandidateMuchLarger || isComparableSizeAndNewer) {
-            bestFile = file;
-            bestSize = stat.size;
-            bestMtime = stat.mtimeMs;
+    for (const file of files) {
+      try {
+        if (fs.existsSync(file)) {
+          const stat = fs.statSync(file);
+          if (stat.size > 100) {
+            // If current best is a tiny git-reset placeholder (< 100 KB) and this candidate has a real dataset (> 500 KB), prefer the full dataset
+            const isCandidateMuchLarger = stat.size > bestSize * 2 && bestSize < 500_000;
+            // Among real persistent datasets of comparable size, prefer the most recently modified live file
+            const isComparableSizeAndNewer = stat.size >= bestSize * 0.7 && stat.mtimeMs > bestMtime;
+            if (!bestFile || isCandidateMuchLarger || isComparableSizeAndNewer) {
+              bestFile = file;
+              bestSize = stat.size;
+              bestMtime = stat.mtimeMs;
+            }
           }
         }
-      }
-    } catch {}
+      } catch {}
+    }
+
+    return { file: bestFile, size: bestSize };
+  };
+
+  // Tier 1: Live persistent files outside/inside project (.data, ../.grouplinks-data, $HOME/.grouplinks-data)
+  const live = pickBestFromList(getPersistentCandidateFiles());
+  if (live.file && live.size >= 100_000) {
+    return live.file;
   }
 
-  return bestFile;
+  // Tier 2: Last-resort fallback to bundled master backup ONLY if no real live dataset exists yet
+  const backup = pickBestFromList(getBundledBackupCandidateFiles());
+  if (backup.file) {
+    return backup.file;
+  }
+
+  return live.file;
 }
 
 function ensureDataDir() {
@@ -106,6 +225,9 @@ const globalPersistence = globalThis as unknown as {
  */
 export function getGroupsDiskMtime(): number {
   try {
+    if (isAiStudioPreviewMode() && fs.existsSync(AISTUDIO_PREVIEW_FILE)) {
+      return fs.statSync(AISTUDIO_PREVIEW_FILE).mtimeMs;
+    }
     const targetFile = resolveGroupsReadFile();
     if (!targetFile) return 0;
     return fs.statSync(targetFile).mtimeMs;
@@ -116,11 +238,74 @@ export function getGroupsDiskMtime(): number {
 
 /**
  * Loads persisted groups from disk cache (shared across all Next.js route bundles via globalThis).
- * Auto-recovers from parent persistent folder or bundled master backup without triggering expensive JSON re-serialization.
+ * - In AI Studio preview/editing: loads a fast 20-group preview file (.data/aistudio-preview-groups.json).
+ * - On Hostinger production: loads the full 15,000+ group dataset with auto-recovery from persistent storage / backup.
  */
 export function loadGroupsFromDisk(): Group[] | null {
   try {
     ensureDataDir();
+
+    // Lightweight 20-group mode while editing on AI Studio (never runs on Hostinger production)
+    if (isAiStudioPreviewMode()) {
+      if (fs.existsSync(AISTUDIO_PREVIEW_FILE)) {
+        const stat = fs.statSync(AISTUDIO_PREVIEW_FILE);
+        const existingCache = globalPersistence.__glCachedDiskGroups;
+        if (
+          existingCache &&
+          existingCache.mtime === stat.mtimeMs &&
+          existingCache.file === AISTUDIO_PREVIEW_FILE &&
+          existingCache.data.length > 0
+        ) {
+          return existingCache.data;
+        }
+        const raw = fs.readFileSync(AISTUDIO_PREVIEW_FILE, 'utf-8');
+        if (raw.trim()) {
+          const parsed = JSON.parse(raw);
+          const arr: Group[] | null = Array.isArray(parsed)
+            ? parsed
+            : parsed && Array.isArray(parsed.groups)
+            ? parsed.groups
+            : null;
+          if (Array.isArray(arr) && arr.length > 0 && arr.some((g) => isAdultRecord(g))) {
+            globalPersistence.__glCachedDiskGroups = {
+              mtime: stat.mtimeMs,
+              file: AISTUDIO_PREVIEW_FILE,
+              data: arr,
+            };
+            return arr;
+          }
+        }
+      }
+
+      // First-time bootstrap in AI Studio: extract 20 diverse groups once from full dataset into AISTUDIO_PREVIEW_FILE
+      const sourceFile = resolveGroupsReadFile();
+      if (sourceFile && fs.existsSync(sourceFile)) {
+        const raw = fs.readFileSync(sourceFile, 'utf-8');
+        if (raw.trim()) {
+          const parsed = JSON.parse(raw);
+          const fullArray: Group[] | null = Array.isArray(parsed)
+            ? parsed
+            : parsed && Array.isArray(parsed.groups)
+            ? parsed.groups
+            : null;
+          if (Array.isArray(fullArray) && fullArray.length > 0) {
+            const sample = pickDiversePreviewGroups(fullArray, AISTUDIO_PREVIEW_LIMIT);
+            try {
+              fs.writeFileSync(AISTUDIO_PREVIEW_FILE, JSON.stringify(sample, null, 2), 'utf-8');
+              const stat = fs.statSync(AISTUDIO_PREVIEW_FILE);
+              globalPersistence.__glCachedDiskGroups = {
+                mtime: stat.mtimeMs,
+                file: AISTUDIO_PREVIEW_FILE,
+                data: sample,
+              };
+            } catch {}
+            return sample;
+          }
+        }
+      }
+      return null;
+    }
+
     const targetFile = resolveGroupsReadFile();
     if (targetFile) {
       const stat = fs.statSync(targetFile);
@@ -202,6 +387,23 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
     ensureDataDir();
     if (!Array.isArray(groups)) return false;
 
+    // In AI Studio preview mode, persist edits only to the lightweight preview file (never touch production 15k files)
+    if (isAiStudioPreviewMode()) {
+      const serialized = JSON.stringify(groups, null, 2);
+      const tmpPath = `${AISTUDIO_PREVIEW_FILE}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, 'utf-8');
+      fs.renameSync(tmpPath, AISTUDIO_PREVIEW_FILE);
+      try {
+        const stat = fs.statSync(AISTUDIO_PREVIEW_FILE);
+        globalPersistence.__glCachedDiskGroups = {
+          mtime: stat.mtimeMs,
+          file: AISTUDIO_PREVIEW_FILE,
+          data: groups,
+        };
+      } catch {}
+      return true;
+    }
+
     // Guard against accidentally overwriting a full dataset (>500KB) with an empty/placeholder array (<5 groups)
     if (groups.length < 5) {
       const existingFile = resolveGroupsReadFile();
@@ -230,9 +432,12 @@ export function saveGroupsToDiskSync(groups: Group[]): boolean {
       }
     }
 
-    // Mirror to primary parent persistent directory outside the Git repo folder on Hostinger
+    // Mirror to persistent directories outside the Git repo folder on Hostinger (parent dir + $HOME/.grouplinks-data)
     if (!isServerless && groups.length > 0) {
-      for (const parentDir of [PARENT_PERSISTENT_DIR_1]) {
+      const mirrorDirs = Array.from(
+        new Set([PARENT_PERSISTENT_DIR_1, HOME_PERSISTENT_DIR].filter(Boolean))
+      );
+      for (const parentDir of mirrorDirs) {
         try {
           if (!fs.existsSync(parentDir)) {
             fs.mkdirSync(parentDir, { recursive: true });

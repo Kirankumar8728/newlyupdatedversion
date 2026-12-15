@@ -1,9 +1,9 @@
 {
   "pages": {
-    "/robots.txt/route": [
+    "/api/groups/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/robots.txt/route.js"
+      "static/chunks/app/api/groups/route.js"
     ],
     "/global-error": [
       "static/chunks/webpack.js",
@@ -26,30 +26,20 @@
       "static/chunks/main-app.js",
       "static/chunks/app/not-found.js"
     ],
-    "/page": [
+    "/adult-groups/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/page.js"
-    ],
-    "/search/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/search/page.js"
+      "static/chunks/app/adult-groups/page.js"
     ],
     "/group/[slug]/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/group/[slug]/page.js"
     ],
-    "/api/sitemap/route": [
+    "/rules/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/sitemap/route.js"
-    ],
-    "/feed.xml/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/feed.xml/route.js"
+      "static/chunks/app/rules/page.js"
     ]
   }
 }

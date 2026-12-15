@@ -49,9 +49,7 @@
   },
   "components/MainAppView.tsx -> ./AdultConsentModal": {
     "id": "components/MainAppView.tsx -> ./AdultConsentModal",
-    "files": [
-      "static/chunks/_app-pages-browser_src_components_AdultConsentModal_tsx.js"
-    ]
+    "files": []
   },
   "components/MainAppView.tsx -> ./AuthModal": {
     "id": "components/MainAppView.tsx -> ./AuthModal",

@@ -254,19 +254,6 @@ export const GroupJoinFlowPage: React.FC<GroupJoinFlowPageProps> = ({
               <span>Community Guidelines & Joining Rules</span>
             </div>
 
-            {/* Custom Admin Rules Summary if available */}
-            {group.rulesSummary && (
-              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 text-amber-950 dark:text-amber-200 space-y-1">
-                <div className="flex items-center gap-2 font-bold text-xs text-amber-900 dark:text-amber-300">
-                  <ShieldCheck className="w-4 h-4 text-amber-600" />
-                  <span>Admin Code of Conduct:</span>
-                </div>
-                <p className="text-xs sm:text-sm leading-relaxed">
-                  {group.rulesSummary}
-                </p>
-              </div>
-            )}
-
             {/* Structured Rules Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               

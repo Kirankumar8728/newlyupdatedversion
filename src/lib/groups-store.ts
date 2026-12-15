@@ -47,7 +47,8 @@ import {
   loadGroupsFromDisk,
   saveGroupsToDisk,
   getGroupsDiskMtime,
-  clearPersistenceCache
+  clearPersistenceCache,
+  isAiStudioPreviewMode,
 } from './groups-persistence';
 import {
   isInvalidOrBlockedTitle,
@@ -449,6 +450,7 @@ export async function syncGroupsBatchToMySQL(groupsToSync: Group[], truncateFirs
 }
 
 function triggerBackgroundMysqlDiskSync(): void {
+  if (isAiStudioPreviewMode()) return;
   if (mysqlDiskSyncInFlight || mysqlDiskSyncedOnce) return;
   const pool = getPool();
   if (!pool) return;
@@ -457,18 +459,9 @@ function triggerBackgroundMysqlDiskSync(): void {
   (async () => {
     try {
       await ensureDatabaseSchema(pool);
-      const [countRows]: any = await pool.query('SELECT COUNT(*) AS total FROM groups_dir');
-      const mysqlTotal = Number(countRows?.[0]?.total || 0);
-      const diskTotal = globalForGroups.nexusGroupsDatabase?.length || 0;
-
-      if (diskTotal > 0 && mysqlTotal < diskTotal * 0.5) {
-        // MySQL table is empty or missing restored backup groups -> populate MySQL automatically
-        await syncGroupsBatchToMySQL(globalForGroups.nexusGroupsDatabase, false);
-      } else if (mysqlTotal > diskTotal && mysqlTotal > 0) {
-        // MySQL has more groups than local disk after a GitHub deployment -> hydrate disk & RAM from MySQL
-        const [rows]: any = await pool.query('SELECT * FROM groups_dir ORDER BY createdAt DESC');
-        if (Array.isArray(rows) && rows.length > 0) {
-          const restored = rows.map((r: any, idx: number) => {
+      const [rows]: any = await pool.query('SELECT * FROM groups_dir ORDER BY createdAt DESC');
+      const mysqlGroups: Group[] = Array.isArray(rows)
+        ? rows.map((r: any, idx: number) => {
             let parsedTags: string[] = [];
             try {
               parsedTags = typeof r.customTags === 'string' ? JSON.parse(r.customTags) : Array.isArray(r.customTags) ? r.customTags : [];
@@ -485,12 +478,51 @@ function triggerBackgroundMysqlDiskSync(): void {
               isNsfw: Boolean(r.isNsfw),
               isActive: r.isActive !== undefined ? Boolean(r.isActive) : true,
             }, idx);
-          });
-          globalForGroups.nexusGroupsDatabase = restored;
-          rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
-          saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+          })
+        : [];
+
+      const diskGroups = Array.isArray(globalForGroups.nexusGroupsDatabase)
+        ? globalForGroups.nexusGroupsDatabase
+        : [];
+
+      // Non-destructive union merge: NEVER drop a newly added group from either MySQL or live persistent disk!
+      const mergedMap = new Map<string, Group>();
+      const mysqlIds = new Set<string>();
+
+      for (const g of diskGroups) {
+        if (g && g.id) mergedMap.set(g.id, g);
+      }
+
+      let addedFromMysql = 0;
+      for (const mg of mysqlGroups) {
+        if (!mg || !mg.id) continue;
+        mysqlIds.add(mg.id);
+        const existing = mergedMap.get(mg.id);
+        if (!existing) {
+          mergedMap.set(mg.id, mg);
+          addedFromMysql++;
+        } else {
+          const existingTs = new Date(existing.updatedAt || existing.createdAt || 0).getTime() || 0;
+          const mysqlTs = new Date(mg.updatedAt || mg.createdAt || 0).getTime() || 0;
+          if (mysqlTs >= existingTs) {
+            mergedMap.set(mg.id, mg);
+          }
         }
       }
+
+      // Push any disk groups missing from MySQL up to MySQL so MySQL stays 100% up to date
+      const missingInMysql = diskGroups.filter((g) => g && g.id && !mysqlIds.has(g.id));
+      if (missingInMysql.length > 0) {
+        await syncGroupsBatchToMySQL(missingInMysql, false);
+      }
+
+      if (addedFromMysql > 0 || (mysqlGroups.length > 0 && diskGroups.length === 0)) {
+        const merged = Array.from(mergedMap.values());
+        globalForGroups.nexusGroupsDatabase = merged;
+        rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
+        saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+      }
+
       mysqlDiskSyncedOnce = true;
     } catch (err: any) {
       console.warn('[GROUPS STORE] Background MySQL <-> Disk sync notice:', err?.message);
