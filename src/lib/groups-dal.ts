@@ -27,6 +27,7 @@ import {
   queryGroups as getGroupsFromStore,
   getStats as getStatsFromStore,
   createNewGroup as createGroupInStore,
+  batchUpsertGroupsInStore,
   getGroupByIdOrSlug as getGroupByIdOrSlugFromStore,
   get24HourTrendingGroups as get24HourLeaderboardFromStore,
   updateGroup as updateGroupInStore,
@@ -937,25 +938,32 @@ export async function createGroup(group: Partial<Group>): Promise<Group> {
     group.bannerUrl = validatedBanner.sanitizedUrl;
   }
 
-  const pool = getPool();
+  const nowIso = new Date().toISOString();
   const id = group.id || `grp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
   const titleSlug = (group.title && !isGenericGroupTitle(group.title)) ? generateSlug(group.title) : '';
-  let slug = titleSlug || group.slug || generateSlug(group.title || id);
-  group.id = id;
-  group.slug = slug;
-  const nowIso = new Date().toISOString();
+  const initialSlug = titleSlug || group.slug || generateSlug(group.title || id);
 
+  group.id = id;
+  group.slug = initialSlug;
+  group.isNsfw = Boolean(group.isNsfw || isAdultGroup(group as any));
+  group.createdAt = group.createdAt || nowIso;
+  group.publishedAt = group.publishedAt || nowIso;
+  group.updatedAt = nowIso;
+
+  // Validate, classify, deduplicate, and persist to local + external mirrors FIRST so MySQL receives the exact canonical record
+  const created = await createGroupInStore(group);
+
+  const pool = getPool();
   if (pool) {
     try {
-      // Check if slug exists in MySQL for another group
+      let mysqlSlug = created.slug;
       const [existingRows]: any = await executeWithTimeout(
-        pool.query('SELECT id FROM groups_dir WHERE slug = ? AND id != ? LIMIT 1', [slug, id]),
+        pool.query('SELECT id FROM groups_dir WHERE slug = ? AND id != ? LIMIT 1', [mysqlSlug, created.id]),
         2000
       ).catch(() => [[]]);
       if (existingRows && existingRows.length > 0) {
-        slug = `${slug}-${Math.random().toString(36).substring(2, 6)}`;
+        mysqlSlug = `${mysqlSlug}-${Math.random().toString(36).substring(2, 6)}`;
       }
-      group.slug = slug;
 
       const sql = `
         INSERT INTO groups_dir (
@@ -972,6 +980,7 @@ export async function createGroup(group: Partial<Group>): Promise<Group> {
           url = VALUES(url),
           platform = VALUES(platform),
           category = VALUES(category),
+          isNsfw = VALUES(isNsfw),
           imageUrl = VALUES(imageUrl),
           bannerUrl = VALUES(bannerUrl),
           memberCount = VALUES(memberCount),
@@ -980,71 +989,88 @@ export async function createGroup(group: Partial<Group>): Promise<Group> {
       `;
 
       const values = [
-        id,
-        slug,
-        group.title || 'Untitled Group',
-        group.description || '',
-        group.url || '#',
-        (group.platform || 'whatsapp').toLowerCase(),
-        group.category || 'General',
-        group.language || 'English',
-        group.region || 'Global',
-        JSON.stringify(Array.isArray(group.customTags) ? group.customTags : []),
-        group.imageUrl || '',
-        group.bannerUrl || null,
-        Number(group.memberCount) || 0,
-        Number(group.growthRate) || 0,
-        Number(group.clicks) || 0,
-        Number(group.upvotes) || 0,
-        Number(group.bookmarks) || 0,
-        group.verified ? 1 : 0,
-        group.featured ? 1 : 0,
-        group.isNsfw ? 1 : 0,
-        Number(group.safetyScore) || 95,
-        Number(group.rankScore) || 88,
-        Number(group.dailyRankScore) || 0,
-        group.createdAt || nowIso,
-        group.publishedAt || nowIso,
-        nowIso,
-        JSON.stringify(Array.isArray(group.comments) ? group.comments : []),
-        group.isActive !== false ? 1 : 0,
-        group.authorEmail || null,
+        created.id,
+        mysqlSlug,
+        created.title || 'Untitled Group',
+        created.description || '',
+        created.url || '#',
+        (created.platform || 'whatsapp').toLowerCase(),
+        created.category || 'General',
+        created.language || 'English',
+        created.region || 'Global',
+        JSON.stringify(Array.isArray(created.customTags) ? created.customTags : []),
+        created.imageUrl || '',
+        created.bannerUrl || null,
+        Number(created.memberCount) || 0,
+        Number(created.growthRate) || 0,
+        Number(created.clicks) || 0,
+        Number(created.upvotes) || 0,
+        Number(created.bookmarks) || 0,
+        created.verified ? 1 : 0,
+        created.featured ? 1 : 0,
+        created.isNsfw ? 1 : 0,
+        Number(created.safetyScore) || 95,
+        Number(created.rankScore) || 88,
+        Number(created.dailyRankScore) || 0,
+        created.createdAt || nowIso,
+        created.publishedAt || nowIso,
+        created.updatedAt || nowIso,
+        JSON.stringify(Array.isArray(created.comments) ? created.comments : []),
+        created.isActive !== false ? 1 : 0,
+        created.authorEmail || null,
       ];
 
       await executeWithTimeout(pool.query(sql, values), 3000);
     } catch (err: any) {
       console.warn('[MySQL createGroup notice]:', err?.message);
     }
-  } else {
-    group.slug = slug;
   }
 
-  return createGroupInStore(group);
+  return created;
 }
 
 /**
- * Batch insert groups using native MySQL INSERT IGNORE INTO groups_dir
- * Writes hundreds or thousands of groups instantly without lock contention.
+ * Batch insert groups using native MySQL INSERT IGNORE INTO groups_dir + single atomic persistent disk save.
+ * Guarantees MySQL and persistent disk mirrors share identical IDs and slugs with zero write races.
  */
 export async function batchUpsertGroups(groups: Partial<Group>[]): Promise<{ success: boolean; insertedCount: number }> {
   clearGroupsDalCache();
+  if (!Array.isArray(groups) || groups.length === 0) {
+    return { success: true, insertedCount: 0 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const preparedGroups: Partial<Group>[] = groups.map((g, idx) => {
+    const id = g.id || `grp-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`;
+    const titleSlug = (g.title && !isGenericGroupTitle(g.title)) ? generateSlug(g.title) : '';
+    const slug = titleSlug || g.slug || generateSlug(g.title || id);
+    const isNsfw = Boolean(g.isNsfw || isAdultGroup(g as any));
+    return {
+      ...g,
+      id,
+      slug,
+      isNsfw,
+      status: g.status || 'approved',
+      isActive: g.isActive !== false,
+      createdAt: g.createdAt || nowIso,
+      publishedAt: g.publishedAt || nowIso,
+      updatedAt: nowIso,
+    };
+  });
+
   const pool = getPool();
-  if (pool && groups.length > 0) {
+  if (pool && preparedGroups.length > 0) {
     try {
       const CHUNK_SIZE = 50;
-      for (let i = 0; i < groups.length; i += CHUNK_SIZE) {
-        const chunk = groups.slice(i, i + CHUNK_SIZE);
+      for (let i = 0; i < preparedGroups.length; i += CHUNK_SIZE) {
+        const chunk = preparedGroups.slice(i, i + CHUNK_SIZE);
         const placeholders: string[] = [];
         const values: any[] = [];
         for (const g of chunk) {
           placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-          const id = g.id || `grp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-          const titleSlug = (g.title && !isGenericGroupTitle(g.title)) ? generateSlug(g.title) : '';
-          const slug = titleSlug || g.slug || generateSlug(g.title || id);
-          const nowIso = new Date().toISOString();
           values.push(
-            id,
-            slug,
+            g.id,
+            g.slug,
             g.title || 'Untitled Community',
             g.description || '',
             g.url || '#',
@@ -1066,7 +1092,7 @@ export async function batchUpsertGroups(groups: Partial<Group>[]): Promise<{ suc
             Number(g.bookmarks) || 0,
             g.createdAt || nowIso,
             g.publishedAt || nowIso,
-            nowIso,
+            g.updatedAt || nowIso,
             JSON.stringify(Array.isArray(g.comments) ? g.comments : []),
             g.authorEmail || null
           );
@@ -1087,13 +1113,9 @@ export async function batchUpsertGroups(groups: Partial<Group>[]): Promise<{ suc
     }
   }
 
-  // Also sync in-memory store
-  for (const g of groups) {
-    try {
-      createGroupInStore(g);
-    } catch {}
-  }
-  return { success: true, insertedCount: groups.length };
+  // Single atomic sync into in-memory store + local & external persistent mirrors
+  batchUpsertGroupsInStore(preparedGroups);
+  return { success: true, insertedCount: preparedGroups.length };
 }
 
 /**

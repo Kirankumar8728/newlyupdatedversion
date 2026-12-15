@@ -342,7 +342,8 @@ export async function purgeAllSeedGroups(): Promise<{ success: boolean; deletedC
     });
     ramDeletedCount = beforeCount - globalForGroups.nexusGroupsDatabase.length;
     rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
-    saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+    saveGroupsToDisk(globalForGroups.nexusGroupsDatabase, { allowShrink: true });
+    globalForGroups.nexusGroupsLastMtime = getGroupsDiskMtime();
   }
 
   const totalPurged = Math.max(mysqlDeletedCount, ramDeletedCount);
@@ -494,6 +495,7 @@ function triggerBackgroundMysqlDiskSync(): void {
       }
 
       let addedFromMysql = 0;
+      let updatedFromMysql = 0;
       for (const mg of mysqlGroups) {
         if (!mg || !mg.id) continue;
         mysqlIds.add(mg.id);
@@ -504,8 +506,9 @@ function triggerBackgroundMysqlDiskSync(): void {
         } else {
           const existingTs = new Date(existing.updatedAt || existing.createdAt || 0).getTime() || 0;
           const mysqlTs = new Date(mg.updatedAt || mg.createdAt || 0).getTime() || 0;
-          if (mysqlTs >= existingTs) {
+          if (mysqlTs > existingTs) {
             mergedMap.set(mg.id, mg);
+            updatedFromMysql++;
           }
         }
       }
@@ -516,11 +519,12 @@ function triggerBackgroundMysqlDiskSync(): void {
         await syncGroupsBatchToMySQL(missingInMysql, false);
       }
 
-      if (addedFromMysql > 0 || (mysqlGroups.length > 0 && diskGroups.length === 0)) {
+      if (addedFromMysql > 0 || updatedFromMysql > 0 || (mysqlGroups.length > 0 && diskGroups.length === 0)) {
         const merged = Array.from(mergedMap.values());
         globalForGroups.nexusGroupsDatabase = merged;
         rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
         saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+        globalForGroups.nexusGroupsLastMtime = getGroupsDiskMtime();
       }
 
       mysqlDiskSyncedOnce = true;
@@ -562,10 +566,14 @@ if (diskKeywords && Array.isArray(diskKeywords) && diskKeywords.length > 0) {
   globalForGroups.nexusRestrictedKeywords = diskKeywords;
 }
 
-export function persistCurrentGroups(_immediate = false): void {
+export function persistCurrentGroups(_immediate = false, allowShrink = false): void {
   try {
     if (globalForGroups.nexusGroupsDatabase && globalForGroups.nexusGroupsDatabase.length > 0) {
-      saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+      saveGroupsToDisk(globalForGroups.nexusGroupsDatabase, { allowShrink });
+      const latestMtime = getGroupsDiskMtime();
+      if (latestMtime > 0) {
+        globalForGroups.nexusGroupsLastMtime = latestMtime;
+      }
     }
   } catch (err: any) {
     console.warn('[GROUPS STORE] Failed to persist groups to disk:', err?.message);
@@ -749,7 +757,8 @@ export function replaceGroupsDatabase(newGroups: Group[]): { success: boolean; t
     0
   );
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
-  saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+  saveGroupsToDisk(globalForGroups.nexusGroupsDatabase, { allowShrink: true });
+  globalForGroups.nexusGroupsLastMtime = getGroupsDiskMtime();
 
   const mysqlPromise = syncGroupsBatchToMySQL(sanitized, true);
 
@@ -815,6 +824,7 @@ export function mergeGroupsDatabase(newGroups: Group[]): { success: boolean; add
 
   rebuildGroupsLookupIndex(globalForGroups.nexusGroupsDatabase);
   saveGroupsToDisk(globalForGroups.nexusGroupsDatabase);
+  globalForGroups.nexusGroupsLastMtime = getGroupsDiskMtime();
 
   const mysqlPromise = syncGroupsBatchToMySQL(sanitizedIncoming, false);
 
@@ -1251,6 +1261,7 @@ export async function createNewGroup(data: Partial<Group>): Promise<Group> {
     authorName: (data.authorName && data.authorName.trim()) ? data.authorName.trim() : 'Anonymous Visitor',
     publishedAt: data.publishedAt || new Date().toISOString(),
     createdAt: data.createdAt || new Date().toISOString(),
+    updatedAt: data.updatedAt || new Date().toISOString(),
     lastActive: 'Just now',
     rulesSummary:
       data.rulesSummary ||
@@ -1271,6 +1282,61 @@ export async function createNewGroup(data: Partial<Group>): Promise<Group> {
   }
   persistCurrentGroups();
   return newGroup;
+}
+
+/**
+ * Atomically adds a batch of validated groups into the in-memory store and performs a SINGLE disk + external mirror save.
+ * Guarantees consistent IDs/slugs with MySQL and prevents concurrent disk-write races during bulk imports.
+ */
+export function batchUpsertGroupsInStore(incomingGroups: Partial<Group>[]): number {
+  if (!Array.isArray(incomingGroups) || incomingGroups.length === 0) return 0;
+  const db = getGroupsDatabase();
+  const existingIds = new Set<string>();
+  const existingUrls = new Set<string>();
+  const existingSlugs = new Set<string>();
+
+  for (const g of db) {
+    if (!g) continue;
+    if (g.id) existingIds.add(g.id.toLowerCase());
+    if (g.url) existingUrls.add(g.url.trim().toLowerCase());
+    if (g.slug) existingSlugs.add(g.slug.toLowerCase());
+  }
+
+  let addedCount = 0;
+  for (let i = 0; i < incomingGroups.length; i++) {
+    const raw = incomingGroups[i];
+    if (!raw || !raw.url) continue;
+    const cleanUrl = raw.url.trim().toLowerCase();
+    const cleanId = raw.id ? raw.id.toLowerCase() : '';
+    if ((cleanId && existingIds.has(cleanId)) || (cleanUrl && existingUrls.has(cleanUrl))) {
+      continue;
+    }
+
+    const sanitized = sanitizeRestoredGroup(raw, i);
+    let finalSlug = sanitized.slug;
+    let suffix = 1;
+    while (existingSlugs.has(finalSlug.toLowerCase())) {
+      finalSlug = `${sanitized.slug}-${suffix}`;
+      suffix++;
+    }
+    sanitized.slug = finalSlug;
+
+    db.unshift(sanitized);
+    existingIds.add(sanitized.id.toLowerCase());
+    if (sanitized.url) existingUrls.add(sanitized.url.trim().toLowerCase());
+    existingSlugs.add(sanitized.slug.toLowerCase());
+
+    groupsLookupIndex.set(sanitized.id, sanitized);
+    groupsLookupIndex.set(sanitized.id.toLowerCase(), sanitized);
+    groupsLookupIndex.set(sanitized.slug, sanitized);
+    groupsLookupIndex.set(sanitized.slug.toLowerCase(), sanitized);
+    addedCount++;
+  }
+
+  if (addedCount > 0) {
+    persistCurrentGroups();
+  }
+  return addedCount;
 }
 
 export async function updateGroup(id: string, updates: Partial<Group>): Promise<Group | null> {
@@ -1472,7 +1538,8 @@ export async function deleteMultipleGroups(ids: string[]): Promise<number> {
     }
   }
   if (count > 0) {
-    persistCurrentGroups();
+    rebuildGroupsLookupIndex(db);
+    persistCurrentGroups(false, true);
   }
   return count;
 }

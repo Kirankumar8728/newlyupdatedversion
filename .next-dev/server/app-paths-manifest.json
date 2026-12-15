@@ -1,6 +1,0 @@
-{
-  "/api/groups/route": "app/api/groups/route.js",
-  "/adult-groups/page": "app/adult-groups/page.js",
-  "/group/[slug]/page": "app/group/[slug]/page.js",
-  "/rules/page": "app/rules/page.js"
-}

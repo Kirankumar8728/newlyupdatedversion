@@ -1,0 +1,35 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build output
+/.next/
+/.next-dev/
+/out/
+/build
+
+# Runtime data files (NEVER overwrite Hostinger live production groups on GitHub deploy)
+/.data/nexus-groups.json
+/.data/nexus-groups.meta.json
+/.data/nexus-groups.json.tmp
+/.data/nexus-groups.meta.json.tmp
+/.data/aistudio-preview-groups.json
+/.data/aistudio-preview-groups.json.tmp
+/.data/login-lockouts.json
+/.data/nexus-reports.json
+
+# Environment secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs & misc
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
