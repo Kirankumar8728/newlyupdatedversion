@@ -30,7 +30,13 @@ export async function scrapeDiscordDirect(targetUrl: string): Promise<{
       baseDelayMs: 450,
     });
 
-    if (!fetchRes.ok || (fetchRes.json && (fetchRes.json.code === 10006 || fetchRes.json.message === 'Unknown Invite')) || (fetchRes.text && fetchRes.text.toLowerCase().includes('invite invalid'))) {
+    const isDefinitelyExpired =
+      fetchRes.status === 404 ||
+      fetchRes.status === 410 ||
+      Boolean(fetchRes.json && (fetchRes.json.code === 10006 || fetchRes.json.message === 'Unknown Invite')) ||
+      Boolean(fetchRes.text && fetchRes.text.toLowerCase().includes('invite invalid'));
+
+    if (isDefinitelyExpired) {
       return {
         title: 'Expired Discord Server',
         description: 'This invite link got expired add other active link',

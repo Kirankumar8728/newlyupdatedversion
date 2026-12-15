@@ -799,19 +799,22 @@ async function scrapeWhatsAppDirect(targetUrl: string): Promise<{
     } catch {}
   }
 
-  const codeMatch = targetUrl.match(/(?:join\/|channel\/|chat\.whatsapp\.com\/)([a-zA-Z0-9_-]+)/i);
+  const codeMatch = targetUrl.match(/(?:join\/|channel\/|chat\.whatsapp\.com\/(?:invite\/)?)([a-zA-Z0-9_-]+)/i);
   const code = codeMatch ? codeMatch[1] : 'community';
 
   if (!fetchRes.ok || !fetchRes.html) {
-    // If the link couldn't be fetched, we treat it as expired.
-    return {
-      title: 'Expired WhatsApp Group',
-      description: 'This invite link got expired add other active link',
-      imageUrl: '',
-      memberCount: 0,
-      isVerified: false,
-      isExpired: true,
-    };
+    // Only mark expired on definitive 404/410; transient 429/5xx/timeouts must NOT block active WhatsApp invites
+    if (fetchRes.statusCode === 404 || fetchRes.statusCode === 410) {
+      return {
+        title: 'Expired WhatsApp Group',
+        description: 'This invite link got expired add other active link',
+        imageUrl: '',
+        memberCount: 0,
+        isVerified: false,
+        isExpired: true,
+      };
+    }
+    return null;
   }
 
   try {
@@ -830,40 +833,56 @@ async function scrapeWhatsAppDirect(targetUrl: string): Promise<{
     let description = rawMeta['og:description'] || rawMeta['twitter:description'] || rawMeta['description'] || '';
     let imageUrl = rawMeta['og:image'] || rawMeta['twitter:image'] || '';
 
+    // Normalize generic WhatsApp placeholder titles so we check headings properly
+    if (title && (isGenericGroupTitle(title) || title.trim().toLowerCase() === 'whatsapp group invite')) {
+      title = '';
+    }
+
     // If still empty after metadata, check document title/headings
     if (!title) {
-        const docTitle = root.querySelector('title')?.text || '';
-        if (!isGenericGroupTitle(docTitle) && !docTitle.toLowerCase().includes('whatsapp group invite')) {
-             title = decodeHtmlEntitiesAndClean(docTitle.replace(/\s*-\s*WhatsApp$/i, '').trim());
-        }
+      const docTitle = root.querySelector('title')?.text || '';
+      if (!isGenericGroupTitle(docTitle) && !docTitle.toLowerCase().includes('whatsapp group invite')) {
+        title = decodeHtmlEntitiesAndClean(docTitle.replace(/\s*-\s*WhatsApp$/i, '').trim());
+      }
     }
 
     if (!title) {
-        const h3El = root.querySelector('h3') || root.querySelector('h1') || root.querySelector('h2');
-        if (h3El && h3El.text) {
-          const hText = decodeHtmlEntitiesAndClean(h3El.text.trim());
-          if (!isGenericGroupTitle(hText) && !hText.toLowerCase().includes('whatsapp group invite')) {
-            title = hText;
-          }
+      const h3El = root.querySelector('h3') || root.querySelector('h1') || root.querySelector('h2');
+      if (h3El && h3El.text) {
+        const hText = decodeHtmlEntitiesAndClean(h3El.text.trim());
+        if (!isGenericGroupTitle(hText) && !hText.toLowerCase().includes('whatsapp group invite')) {
+          title = hText;
         }
+      }
     }
 
     // Avatar check (pps.whatsapp.net is the hallmark of a valid profile image)
     const ppsMatch = fetchRes.html.match(/https:\/\/(?:pps|mmg|scontent)\.whatsapp\.net\/[^\s"'>\\]+/i);
-    if (!imageUrl && ppsMatch && ppsMatch[0]) {
-        imageUrl = ppsMatch[0].replace(/&amp;/g, '&');
+    if ((!imageUrl || isGenericGroupImage(imageUrl)) && ppsMatch && ppsMatch[0]) {
+      imageUrl = ppsMatch[0].replace(/&amp;/g, '&');
     }
 
-    // If no title AND no valid image, flag as expired
-    if (!title || !imageUrl || isGenericGroupImage(imageUrl)) {
-        return {
-            title: 'Expired WhatsApp Group',
-            description: 'This invite link got expired add other active link',
-            imageUrl: '',
-            memberCount: 0,
-            isVerified: false,
-            isExpired: true,
-        };
+    const hasRealImage = Boolean(imageUrl && !isGenericGroupImage(imageUrl));
+
+    // Only flag as expired when BOTH a real group title AND a real group photo are missing
+    // (Active WhatsApp groups without a custom profile photo still have a real group title!)
+    if (!title && !hasRealImage) {
+      return {
+        title: 'Expired WhatsApp Group',
+        description: 'This invite link got expired add other active link',
+        imageUrl: '',
+        memberCount: 0,
+        isVerified: false,
+        isExpired: true,
+      };
+    }
+
+    if (!title && hasRealImage) {
+      title = `WhatsApp Group (${code.slice(0, 8)})`;
+    }
+
+    if (!hasRealImage) {
+      imageUrl = '';
     }
 
     // Continue with existing logic for valid groups...

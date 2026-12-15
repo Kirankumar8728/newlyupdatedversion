@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Store image directly on cdn.grouplinks.app in background, preserving live direct URL for resilience
+    // Store image locally in persistent CDN storage (served via same-origin /api/cdn/...), preserving live direct URL for resilience
     const isAdult = result?.suggestedCategory === 'Adult / 18+' || result?.isNsfw;
     const livePlatformUrl = result?.imageUrl;
 
@@ -91,8 +91,13 @@ export async function POST(req: NextRequest) {
         if (cdnRes.success && cdnRes.r2Url) {
           (result as any).cachedImageUrl = cdnRes.r2Url;
           (result as any).localImageUrl = cdnRes.r2Url;
-          if (cdnRes.r2Url.startsWith('https://cdn.grouplinks.app') || !livePlatformUrl || !livePlatformUrl.startsWith('http')) {
+          (result as any).livePlatformImageUrl = livePlatformUrl;
+          if (cdnRes.r2Url.startsWith('/api/cdn/') || cdnRes.r2Url.startsWith('https://') || !livePlatformUrl || !livePlatformUrl.startsWith('http')) {
             result.imageUrl = cdnRes.r2Url;
+            // Keep bannerUrl synced with working local /api/cdn/ image when banner wasn't a distinct wider banner
+            if (!result.bannerUrl || result.bannerUrl === livePlatformUrl) {
+              result.bannerUrl = cdnRes.r2Url;
+            }
           } else {
             result.imageUrl = livePlatformUrl;
           }

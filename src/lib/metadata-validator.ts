@@ -131,10 +131,19 @@ export function isGenericOrInvalidImage(imageUrl: string | null | undefined): bo
  * Explicitly checks for the absence of title, image, and meta-tags.
  */
 export function validateWhatsAppMetadata(title?: string, imageUrl?: string): { isValid: boolean; error?: string } {
-  const hasTitle = title && title.trim().length > 0;
-  const hasImage = imageUrl && imageUrl.trim().length > 0;
+  const cleanTitle = (title || '').trim();
+  const lowerTitle = cleanTitle.toLowerCase();
+  const hasRealTitle =
+    cleanTitle.length >= 2 &&
+    !isInvalidOrBlockedTitle(cleanTitle) &&
+    lowerTitle !== 'whatsapp group invite' &&
+    lowerTitle !== 'expired whatsapp group' &&
+    !lowerTitle.includes('invite link was revoked');
 
-  if (!hasTitle || !hasImage) {
+  const hasImage = Boolean(imageUrl && imageUrl.trim().length > 0 && !isGenericOrInvalidImage(imageUrl));
+
+  // Only reject as expired when BOTH a real group title AND a real group icon are absent
+  if (!hasRealTitle && !hasImage) {
     return {
       isValid: false,
       error: 'This invite link got expired add other active link',

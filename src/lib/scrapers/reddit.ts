@@ -41,18 +41,18 @@ export async function scrapeRedditDirect(targetUrl: string, subreddit: string): 
   let imageUrl = '';
   let memberCount = known?.subscribers || 0;
 
-  // 0. Check Reddit about.json API for non-existent, banned, or private subreddits
+  // 0. Check Reddit about.json API for official subreddit title, icon, subscribers, and banned/private status
   try {
     const apiRes = await fetchWithBackoff(`https://www.reddit.com/r/${encodeURIComponent(subSlug)}/about.json`, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+        'User-Agent': 'web:grouplinks.app:v1.0 (by /u/grouplinks)',
         'Accept': 'application/json',
       },
       timeoutMs: 3500,
       maxRetries: 1,
     });
 
-    if (apiRes.status === 404) {
+    if (apiRes.status === 404 || apiRes.json?.reason === 'banned') {
       return {
         title: 'Expired Reddit Community',
         description: 'This community does not exist or has been removed.',
@@ -65,11 +65,15 @@ export async function scrapeRedditDirect(targetUrl: string, subreddit: string): 
     if (apiRes.ok && apiRes.json && apiRes.json.data) {
       const data = apiRes.json.data;
       if (data.title && !isGenericGroupTitle(data.title)) {
-        const rawT = data.title.replace(/\s*-\s*Reddit$/i, '').trim();
-        title = rawT.startsWith('r/') || rawT.startsWith('/r/') ? rawT : `r/${subSlug} - ${rawT}`;
+        const rawT = String(data.title).replace(/\s+/g, ' ').replace(/\s*-\s*Reddit$/i, '').trim().slice(0, 80);
+        if (rawT) {
+          title = rawT.toLowerCase().startsWith('r/') || rawT.toLowerCase().startsWith('/r/')
+            ? rawT
+            : (rawT.toLowerCase() === subSlug ? `r/${subSlug}` : `r/${subSlug} - ${rawT}`);
+        }
       }
       if (data.public_description && !isGenericGroupDescription(data.public_description)) {
-        description = data.public_description;
+        description = String(data.public_description).replace(/\s+/g, ' ').trim();
       }
       if (data.subscribers) {
         memberCount = data.subscribers;
@@ -111,17 +115,23 @@ export async function scrapeRedditDirect(targetUrl: string, subreddit: string): 
       });
 
       const html = pageRes.text || '';
-      const htmlLower = html.toLowerCase();
+      const headHtml = html.slice(0, 12000).toLowerCase();
 
-      // Check for definitive non-existence (HTTP 404 or specific expired messages)
+      // Check for definitive non-existence in HTTP status or <head>/page header (never random post text!)
+      const hasValidSubMeta =
+        headHtml.includes(`r/${subSlug}`) &&
+        (headHtml.includes('og:description') || headHtml.includes('communityicon') || html.includes('subscriber-count'));
+
       if (
         pageRes.status === 404 ||
-        htmlLower.includes("we couldn't find that community") ||
-        htmlLower.includes("we couldn&#39;t find that community") ||
-        htmlLower.includes('community not found') ||
-        htmlLower.includes('this community has been banned') ||
-        htmlLower.includes('this community is private') ||
-        htmlLower.includes('sorry, there is no community with that name')
+        (!hasValidSubMeta && (
+          headHtml.includes("we couldn't find that community") ||
+          headHtml.includes("we couldn&#39;t find that community") ||
+          headHtml.includes('community not found') ||
+          headHtml.includes('this community has been banned') ||
+          headHtml.includes('this community is private') ||
+          headHtml.includes('sorry, there is no community with that name')
+        ))
       ) {
         return {
           title: 'Expired Reddit Community',
@@ -134,34 +144,46 @@ export async function scrapeRedditDirect(targetUrl: string, subreddit: string): 
       }
 
       if (html) {
-        // 1. Extract Title from <h1> tags (e.g. <h1 class="...">r/answers</h1>)
-        if (!title || isGenericGroupTitle(title)) {
-          const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-          if (h1Match && h1Match[1]) {
-            const h1Clean = h1Match[1].replace(/<[^>]+>/g, '').trim();
-            if (h1Clean && !isGenericGroupTitle(h1Clean)) {
-              title = h1Clean.startsWith('r/') || h1Clean.startsWith('/r/') ? h1Clean : `r/${subSlug} - ${h1Clean}`;
-            }
-          }
-        }
-
-        // 2. Extract Title from meta og:title or twitter:title
+        // 1. Prefer clean <meta property="og:title"> / twitter:title BEFORE <h1> (Shreddit <h1> often contains nested sidebar/banner text!)
         if (!title || isGenericGroupTitle(title)) {
           const ogTitleMatch = html.match(/<meta\s+(?:property="og:title"|name="twitter:title")\s+content="([^"]+)"/i) ||
                                html.match(/content="([^"]+)"\s+(?:property="og:title"|name="twitter:title")/i);
           if (ogTitleMatch && ogTitleMatch[1] && !isGenericGroupTitle(ogTitleMatch[1])) {
-            const rawT = ogTitleMatch[1].replace(/\s*-\s*Reddit$/i, '').trim();
-            title = rawT.startsWith('r/') || rawT.startsWith('/r/') ? rawT : `r/${subSlug} - ${rawT}`;
+            const rawT = ogTitleMatch[1].replace(/\s+/g, ' ').replace(/\s*-\s*Reddit$/i, '').trim().slice(0, 80);
+            if (rawT && !rawT.includes('http://') && !rawT.includes('https://')) {
+              title = rawT.toLowerCase().startsWith('r/') || rawT.toLowerCase().startsWith('/r/') ? rawT : `r/${subSlug} - ${rawT}`;
+            }
           }
         }
 
-        // 3. Extract Title from document <title> tag
+        // 2. Extract Title from document <title> tag
         if (!title || isGenericGroupTitle(title)) {
           const docTitleMatch = html.match(/<title>([^<]+)<\/title>/i);
           if (docTitleMatch && docTitleMatch[1] && !isGenericGroupTitle(docTitleMatch[1])) {
-            const rawT = docTitleMatch[1].replace(/\s*-\s*Reddit$/i, '').replace(/\s*:\s*a knowledgebase built on reddit$/i, '').trim();
-            if (rawT && !isGenericGroupTitle(rawT)) {
-              title = rawT.startsWith('r/') || rawT.startsWith('/r/') ? rawT : `r/${subSlug} - ${rawT}`;
+            const rawT = docTitleMatch[1]
+              .replace(/\s+/g, ' ')
+              .replace(/\s*-\s*Reddit$/i, '')
+              .replace(/\s*:\s*a knowledgebase built on reddit$/i, '')
+              .trim()
+              .slice(0, 80);
+            if (rawT && !isGenericGroupTitle(rawT) && !rawT.includes('http://') && !rawT.includes('https://')) {
+              title = rawT.toLowerCase().startsWith('r/') || rawT.toLowerCase().startsWith('/r/') ? rawT : `r/${subSlug} - ${rawT}`;
+            }
+          }
+        }
+
+        // 3. Last resort: clean first-line-only <h1> (strictly reject multi-line sidebar/announcement dumps!)
+        if (!title || isGenericGroupTitle(title)) {
+          const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+          if (h1Match && h1Match[1]) {
+            const firstLine = h1Match[1]
+              .replace(/<[^>]+>/g, '\n')
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .find((line) => line.length >= 2 && !line.includes('http://') && !line.includes('https://'));
+            const h1Clean = (firstLine || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            if (h1Clean && !isGenericGroupTitle(h1Clean)) {
+              title = h1Clean.toLowerCase().startsWith('r/') || h1Clean.toLowerCase().startsWith('/r/') ? h1Clean : `r/${subSlug} - ${h1Clean}`;
             }
           }
         }
@@ -171,7 +193,7 @@ export async function scrapeRedditDirect(targetUrl: string, subreddit: string): 
           const ogDescMatch = html.match(/<meta\s+(?:property="og:description"|name="description")\s+content="([^"]+)"/i) ||
                               html.match(/content="([^"]+)"\s+(?:property="og:description"|name="description")/i);
           if (ogDescMatch && ogDescMatch[1] && !isGenericGroupDescription(ogDescMatch[1])) {
-            description = ogDescMatch[1].trim();
+            description = ogDescMatch[1].replace(/\s+/g, ' ').trim();
           }
         }
 

@@ -44,36 +44,72 @@ export async function scrapeTelegramDirect(targetUrl: string): Promise<{
         if (!fetchRes.ok || !fetchRes.text || fetchRes.text.length < 100) continue;
         const html = fetchRes.text;
         const htmlLower = html.toLowerCase();
-        // Check for definitive non-existence, banned status, or non-group user contact pages
-        const textStripped = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').toLowerCase();
-        const hasContactPrompt =
-          (textStripped.includes('you can contact') && textStripped.includes('right away')) ||
-          textStripped.includes('if you have telegram, you can contact') ||
-          textStripped.includes('if you have telegram you can contact');
-        const isUserProfilePage =
-          htmlLower.includes('tgme_icon_user') ||
-          (htmlLower.includes('tgme_action_button_new') && htmlLower.includes('send message') && !htmlLower.includes('subscribers') && !htmlLower.includes('members'));
-        const isContactTitle =
-          htmlLower.includes('<title>telegram: contact @') ||
-          htmlLower.includes('content="telegram: contact @');
+        const root = parse(html);
 
-        if (
-          hasContactPrompt ||
-          isUserProfilePage ||
-          isContactTitle ||
-          htmlLower.includes('channel does not exist') ||
-          htmlLower.includes('no channel with this link') ||
-          htmlLower.includes('this channel has been banned') ||
-          htmlLower.includes('this group has been banned') ||
-          htmlLower.includes('chat not found') ||
-          htmlLower.includes('channel not found') ||
-          htmlLower.includes('page not found') ||
-          htmlLower.includes('is not available') ||
-          htmlLower.includes('does not exist') ||
-          htmlLower.includes('the invite link has expired') ||
-          htmlLower.includes('this invite link has expired') ||
-          htmlLower.includes('invite link has expired')
-        ) {
+        // Inspect ONLY Telegram page header/notice/meta text — NEVER scan arbitrary posted channel messages in /s/{handle}!
+        const pageTitleText = (
+          root.querySelector('.tgme_page_title')?.textContent ||
+          root.querySelector('.tgme_channel_info_header_title')?.textContent ||
+          ''
+        ).trim();
+        const pageExtraText = (
+          root.querySelector('.tgme_page_extra')?.textContent ||
+          root.querySelector('.tgme_channel_info_counters')?.textContent ||
+          ''
+        ).trim().toLowerCase();
+        const noticeText = [
+          root.querySelector('title')?.textContent || '',
+          root.querySelector('meta[property="og:title"]')?.getAttribute('content') || '',
+          root.querySelector('meta[property="og:description"]')?.getAttribute('content') || '',
+          root.querySelector('.tgme_page_description')?.textContent || '',
+          root.querySelector('.tgme_page_additional')?.textContent || '',
+        ]
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+
+        const hasCommunityCounters =
+          pageExtraText.includes('subscriber') ||
+          pageExtraText.includes('member') ||
+          pageExtraText.includes('online') ||
+          htmlLower.includes('tgme_channel_info') ||
+          htmlLower.includes('tgme_widget_message');
+
+        const isPrivateInvite = Boolean(handle && (handle.startsWith('+') || handle.startsWith('joinchat')));
+
+        const hasContactPrompt =
+          !hasCommunityCounters &&
+          !isPrivateInvite &&
+          (
+            (noticeText.includes('you can contact') && noticeText.includes('right away')) ||
+            noticeText.includes('if you have telegram, you can contact') ||
+            noticeText.includes('if you have telegram you can contact')
+          );
+
+        const isUserProfilePage =
+          !hasCommunityCounters &&
+          !isPrivateInvite &&
+          (
+            htmlLower.includes('tgme_icon_user') ||
+            (htmlLower.includes('tgme_action_button_new') && htmlLower.includes('send message') && !pageTitleText)
+          );
+
+        const isDefinitivelyMissingOrExpired =
+          noticeText.includes('channel does not exist') ||
+          noticeText.includes('no channel with this link') ||
+          noticeText.includes('this channel has been banned') ||
+          noticeText.includes('this group has been banned') ||
+          noticeText.includes('the invite link has expired') ||
+          noticeText.includes('this invite link has expired') ||
+          noticeText.includes('invite link has expired') ||
+          noticeText.includes("this channel can't be displayed") ||
+          (isPrivateInvite && !pageTitleText && noticeText.includes('if you have telegram, you can view and join') && !pageExtraText);
+
+        if (hasContactPrompt || isUserProfilePage || isDefinitivelyMissingOrExpired) {
+          // If /s/{handle} failed on a public group without web preview, try t.me/{handle} before declaring expired!
+          if (fetchUrl.includes('/s/') && urlsToTry.length > 1) {
+            continue;
+          }
           return {
             title: 'Expired Telegram Group',
             description: 'This invite link got expired or the group is inactive.',
@@ -83,8 +119,6 @@ export async function scrapeTelegramDirect(targetUrl: string): Promise<{
             isExpired: true,
           };
         }
-
-        const root = parse(html);
 
         let ogTitle = root.querySelector('meta[property="og:title"]')?.getAttribute('content') ||
           root.querySelector('meta[name="twitter:title"]')?.getAttribute('content') ||

@@ -141,7 +141,9 @@ export async function uploadToCdn(key: string, buffer: Buffer): Promise<string> 
     } catch {}
   }
 
-  return `${CDN_PUBLIC_DOMAIN}/${safeKey}`;
+  // Always serve via same-origin /api/cdn/... (backed by persistent disk) unless external CDN origin is explicitly opted in
+  const useExternalOrigin = process.env.USE_EXTERNAL_CDN_ORIGIN === 'true';
+  return useExternalOrigin ? `${CDN_PUBLIC_DOMAIN}/${safeKey}` : `/api/cdn/${safeKey}`;
 }
 
 // Backwards-compatible export name used across existing API routes and actions
@@ -286,6 +288,13 @@ export const buildCdnLookupIndex = buildR2LookupIndex;
 export async function verifyImageUrlLoads(url: string, timeoutMs: number = 4000): Promise<boolean> {
   if (!url || typeof url !== 'string') return false;
   const clean = url.trim();
+
+  // Fast local disk verification for same-origin /api/cdn/... URLs
+  if (clean.startsWith('/api/cdn/')) {
+    const localAsset = readCdnFileBuffer(clean.replace(/^\/api\/cdn\//, ''));
+    return Boolean(localAsset && localAsset.buffer.length >= 50);
+  }
+
   if (!clean.startsWith('http://') && !clean.startsWith('https://')) return false;
 
   // Fast local disk verification if this is a cdn.grouplinks.app URL we already store on disk

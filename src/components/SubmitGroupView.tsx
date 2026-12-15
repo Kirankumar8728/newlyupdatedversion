@@ -330,15 +330,23 @@ export const SubmitGroupView = () => {
       if (data.description && !isGenericGroupDescription(data.description)) {
         setDescription(data.description);
       }
-      // Populate image if valid http/https URL (avoid dumping raw SVG data URIs into text input)
-      if (data.imageUrl && (data.imageUrl.startsWith('http://') || data.imageUrl.startsWith('https://')) && !data.imageUrl.includes('unsplash.com')) {
-        setImageUrl(data.imageUrl);
-      } else if (data.imageUrl && data.imageUrl.startsWith('data:image/')) {
-        // Keep data URI in background for preview, but don't pollute input field
-        setImageUrl(data.imageUrl);
+      // Populate image if valid http/https, relative /api/cdn/ path, or data URI (avoid dumping Unsplash)
+      const isValidDisplayImage = (u?: string) =>
+        Boolean(u && (u.startsWith('http://') || u.startsWith('https://') || u.startsWith('/') || u.startsWith('data:image/')) && !u.includes('unsplash.com'));
+
+      if (isValidDisplayImage(data.imageUrl)) {
+        setImageUrl(data.imageUrl!);
+      } else if (isValidDisplayImage(data.bannerUrl)) {
+        setImageUrl(data.bannerUrl!);
+      } else {
+        setImageUrl('');
       }
-      if (data.bannerUrl && (data.bannerUrl.startsWith('http://') || data.bannerUrl.startsWith('https://')) && !data.bannerUrl.includes('unsplash.com')) {
-        setBannerUrl(data.bannerUrl);
+      if (isValidDisplayImage(data.bannerUrl)) {
+        setBannerUrl(data.bannerUrl!);
+      } else if (isValidDisplayImage(data.imageUrl)) {
+        setBannerUrl(data.imageUrl!);
+      } else {
+        setBannerUrl('');
       }
       if (data.platform) setPlatform(data.platform);
       if (data.suggestedCategory) {
@@ -1273,12 +1281,26 @@ export const SubmitGroupView = () => {
                 {/* Banner Header */}
                 <div className="h-20 sm:h-24 w-full relative overflow-hidden bg-neutral-100 dark:bg-neutral-800">
                   <img
+                    key={`banner-${bannerUrl || imageUrl}`}
                     src={resolveValidGroupImage(bannerUrl || imageUrl, category, title, true)}
                     alt="Banner preview"
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                     onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = getCategoryFallbackImage(category, true, title);
+                      const target = e.currentTarget;
+                      const currentSrc = target.getAttribute('src') || '';
+                      if (currentSrc.startsWith('https://cdn.grouplinks.app/') && !target.dataset.triedLocalCdn) {
+                        target.dataset.triedLocalCdn = '1';
+                        target.src = currentSrc.replace(/^https?:\/\/cdn\.grouplinks\.app\//i, '/api/cdn/');
+                        return;
+                      }
+                      if (imageUrl && currentSrc !== imageUrl && !target.dataset.triedIconFallback) {
+                        target.dataset.triedIconFallback = '1';
+                        target.src = imageUrl;
+                        return;
+                      }
+                      target.onerror = null;
+                      target.src = getCategoryFallbackImage(category, true, title);
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
@@ -1299,13 +1321,26 @@ export const SubmitGroupView = () => {
                     {/* Avatar */}
                     <div className="relative shrink-0">
                       <img
-                        src={resolveValidGroupImage(imageUrl, category, title, false)}
+                        key={`avatar-${imageUrl || bannerUrl}`}
+                        src={resolveValidGroupImage(imageUrl || bannerUrl, category, title, false)}
                         alt={title || 'Community avatar'}
                         referrerPolicy="no-referrer"
                         className="w-16 h-16 rounded-2xl object-cover border-2 border-white dark:border-neutral-900 shadow-lg bg-white dark:bg-neutral-800"
                         onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = getCategoryFallbackImage(category, false, title);
+                          const target = e.currentTarget;
+                          const currentSrc = target.getAttribute('src') || '';
+                          if (currentSrc.startsWith('https://cdn.grouplinks.app/') && !target.dataset.triedLocalCdn) {
+                            target.dataset.triedLocalCdn = '1';
+                            target.src = currentSrc.replace(/^https?:\/\/cdn\.grouplinks\.app\//i, '/api/cdn/');
+                            return;
+                          }
+                          if (bannerUrl && currentSrc !== bannerUrl && !target.dataset.triedBannerFallback) {
+                            target.dataset.triedBannerFallback = '1';
+                            target.src = bannerUrl;
+                            return;
+                          }
+                          target.onerror = null;
+                          target.src = getCategoryFallbackImage(category, false, title);
                         }}
                       />
                       <div className="absolute -bottom-1 -right-1 bg-white dark:bg-neutral-900 rounded-full p-0.5 shadow-xs">
@@ -1519,12 +1554,24 @@ export const SubmitGroupView = () => {
                 <div className="flex items-center gap-3">
                   <div className="relative shrink-0 group">
                     <img
-                      src={resolveValidGroupImage(imageUrl, category, title, false)}
+                      key={`input-icon-${imageUrl || bannerUrl}`}
+                      src={resolveValidGroupImage(imageUrl || bannerUrl, category, title, false)}
                       alt="Preview"
                       referrerPolicy="no-referrer"
                       className="w-12 h-12 rounded-xl object-cover border border-neutral-300 dark:border-neutral-700 bg-neutral-100 shadow-xs"
                       onError={(e) => {
                         const target = e.currentTarget;
+                        const currentSrc = target.getAttribute('src') || '';
+                        if (currentSrc.startsWith('https://cdn.grouplinks.app/') && !target.dataset.triedLocalCdn) {
+                          target.dataset.triedLocalCdn = '1';
+                          target.src = currentSrc.replace(/^https?:\/\/cdn\.grouplinks\.app\//i, '/api/cdn/');
+                          return;
+                        }
+                        if (bannerUrl && currentSrc !== bannerUrl && !target.dataset.triedBannerFallback) {
+                          target.dataset.triedBannerFallback = '1';
+                          target.src = bannerUrl;
+                          return;
+                        }
                         target.onerror = null;
                         target.src = getCategoryFallbackImage(category, false, title);
                       }}
@@ -1540,7 +1587,7 @@ export const SubmitGroupView = () => {
                   </div>
                   <div className="flex-1 flex flex-col gap-1.5">
                     <input
-                      type="url"
+                      type="text"
                       value={imageUrl}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1548,7 +1595,7 @@ export const SubmitGroupView = () => {
                         const isManual = detectedPlat === 'signal' || detectedPlat === 'snapchat' || detectedPlat === 'facebook' || detectedPlat === 'instagram';
                         if (isManual || !bannerUrl) setBannerUrl(val);
                       }}
-                      placeholder="https://... (auto-fetched or custom image URL)"
+                      placeholder="https://... or /api/cdn/... (auto-fetched or custom image URL)"
                       className="w-full px-3.5 py-2 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                     />
                     <div className="flex items-center gap-2">
